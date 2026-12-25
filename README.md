@@ -80,7 +80,7 @@ Records that PRTG has already deleted do not come back.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph pc["Your PC"]
     page["<b>App page</b><br/>dashboard.html<br/>all calculations and screens"]
     helper["<b>Local helper</b><br/>Start-Dashboard.ps1<br/>only this PC can reach it"]

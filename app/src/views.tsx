@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, Download, ExternalLink, Play, Printer, Search } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
-import { countBy, DAY, headline, median, MIN, money, percent, plural, span, type Cause, type Failure, type Forecast, type Service, type ServiceSetting } from './analysis.ts';
+import { countBy, DAY, headline, median, MIN, money, percent, plural, rawId, siteOf, span, type Cause, type Failure, type Forecast, type Service, type ServiceSetting } from './analysis.ts';
 import { Pareto } from './charts.tsx';
 import { Device } from './devices.tsx';
 import { saveFile } from './data.ts';
+import { incidentKey } from './network.ts';
 import { WhyRoot } from './network.tsx';
 import { words } from './noise.ts';
 import { REASONS } from './reasons.ts';
@@ -55,7 +56,7 @@ function CauseDetail({ c }: { c: Cause }) {
       <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-3">{([[plural(c.incidents.length, 'time'), 'in this period'], [c.outage ? span(c.outage) : 'none', 'lost service time'], ...(c.cost ? [[money(c.cost, settings.currency), 'cost']] : []), [span(median(c.incidents.map((i) => i.end - i.t))), 'typical length']] as [string, string][]).map(([v, l]) => <div key={l} className="flex flex-col-reverse"><dt className="text-sm text-soft">{l}</dt><dd className="num text-xl">{v}</dd></div>)}</dl>
       {c.note && <p className="mt-5 rounded-lg bg-raised px-4 py-3">{c.note}</p>}
       <H3>Probable root cause, and why</H3><WhyRoot c={c} />
-      {c.devs.size > 1 && <Button className="mt-4" onClick={() => go({ view: 'map', incident: x.t })}><Play size={15} fill="currentColor" />Replay it on the map</Button>}
+      {c.devs.size > 1 && <Button className="mt-4" onClick={() => go({ view: 'map', incident: incidentKey(x) })}><Play size={15} fill="currentColor" />Replay it on the map</Button>}
       <H3>What to check</H3><Steps items={c.checks} />
       <H3>When it happened</H3>
       <Ticks from={a.from} to={a.to} height={30} items={c.incidents.map((i) => ({ t: i.t, end: i.end, text: `${when(i.t)}\n${i.open ? 'still down' : span(i.end - i.t)}` }))} />
@@ -178,7 +179,7 @@ export function Log() {
   const csv = () => {
     // A leading = + - @ would run as a formula in Excel, so it gets a quote in front.
     const cell = (v: unknown) => { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }, iso = (t: number) => new Date(t - new Date(t).getTimezoneOffset() * MIN).toISOString().slice(0, 19).replace('T', ' ');
-    saveFile(`prtg-errors-${iso(m.d.now).slice(0, 10)}.csv`, 'text/csv', '\ufeff' + [['Started', 'Ended', 'Minutes down', 'Group', 'Device', 'Sensor', 'Kind of error', 'PRTG message'], ...list.map((f) => [iso(f.t), f.end ? iso(f.end) : 'still down', Math.round(f.len / MIN), f.group, f.device, f.sensor, f.why.label, f.text])].map((l) => l.map(cell).join(';')).join('\r\n'));
+    saveFile(`prtg-errors-${iso(m.d.now).slice(0, 10)}.csv`, 'text/csv', '\ufeff' + [[...(m.d.sites ? ['Server'] : []), 'Started', 'Ended', 'Minutes down', 'Group', 'Device', 'Sensor', 'Kind of error', 'PRTG message'], ...list.map((f) => [...(m.d.sites ? [m.d.sites[siteOf(f.id)].name] : []), iso(f.t), f.end ? iso(f.end) : 'still down', Math.round(f.len / MIN), f.group, f.device, f.sensor, f.why.label, f.text])].map((l) => l.map(cell).join(';')).join('\r\n'));
   };
   const Chip = ({ text, off }: { text: string; off: () => void }) => <button type="button" onClick={off} className="rounded-full bg-raised px-3.5 py-1.5 text-sm hover:bg-line">{text} ✕</button>;
   return (
@@ -204,19 +205,19 @@ export function Log() {
   );
 }
 export function FailureDetail({ f }: { f: Failure }) {
-  const { a, m, mail, go } = useApp(), by = mail.alarms.find((x) => x.id === f.id && x.start * 1000 === f.t)?.by, fix = mail.rules.find((x) => x.key === by), hist = a.failures.filter((x) => x.id === f.id), same = f.inc.list.filter((x) => x !== f), cause = a.causes.find((c) => c.list.includes(f));
+  const { a, m, mail, go } = useApp(), site = m.d.sites?.[siteOf(f.id)], url = site ? site.url : m.d.server, by = mail.alarms.find((x) => x.id === f.id && x.start * 1000 === f.t)?.by, fix = mail.rules.find((x) => x.key === by), hist = a.failures.filter((x) => x.id === f.id), same = f.inc.list.filter((x) => x !== f), cause = a.causes.find((c) => c.list.includes(f));
   return (
     <>
       <Device name={f.device} size={44} className="mb-3 text-ink" cutout="var(--color-surface)" /><h2 className="wide pr-10 text-2xl leading-tight">{f.sensor} on {f.device}</h2>
       <p className={`mt-2 font-medium ${f.end === null ? 'text-down' : 'text-up'}`}>{f.end === null ? `Still down, since ${span(f.len)}` : `Recovered after ${span(f.len)}`}</p>
-      <p className="text-soft">{full(f.t)}, {f.group}</p><Quote>{f.text || 'PRTG recorded no message'}</Quote>
+      <p className="text-soft">{full(f.t)}, {f.group}{site && ` on ${site.name}`}</p><Quote>{f.text || 'PRTG recorded no message'}</Quote>
       <H3>{f.why.label}</H3><p>{f.why.means}</p><H3>What to check</H3><Steps items={f.why.checks} />
       {f.warned >= 30 * MIN && <p className="mt-5 rounded-lg bg-raised px-4 py-3">The sensor already showed a warning {span(f.warned)} earlier.</p>}
       {fix && <p className="mt-5 rounded-lg bg-raised px-4 py-3">You probably did not need an email for this one. <button type="button" className="text-left underline underline-offset-4" onClick={() => go({ view: 'emails', fix: fix.key })}>{words(mail, fix).title}</button></p>}
       <H3>This sensor in the period</H3><Ticks from={a.from} to={a.to} height={28} items={hist.map((x) => ({ t: x.t, end: x.t + x.len, on: x === f, text: `${when(x.t)}\n${x.end === null ? 'still down' : span(x.len)}` }))} />
       <p className="mt-2 text-soft">{hist.length > 1 ? `${plural(hist.length, 'failure')}, usually for ${span(median(hist.map((x) => x.len)))}.` : 'Its only failure in this period.'}</p>
       <H3>Failed at the same time</H3>{same.length ? <Spread list={f.inc.list} from={f.inc.t} to={f.inc.end} /> : <p className="text-soft">Nothing else. The problem is probably only here.</p>}
-      <div className="mt-7 flex flex-wrap gap-3">{cause && <Button onClick={() => go({ view: 'causes', cause: cause.key })}>See the cause</Button>}{!m.d.sample && /^https?:\/\//.test(m.d.server) && <a className="inline-flex items-center gap-2 rounded-lg bg-raised px-4 py-2 font-medium hover:bg-line" href={`${m.d.server}/sensor.htm?id=${f.id}`} target="_blank" rel="noopener noreferrer">Open in PRTG<ExternalLink size={16} /></a>}</div>
+      <div className="mt-7 flex flex-wrap gap-3">{cause && <Button onClick={() => go({ view: 'causes', cause: cause.key })}>See the cause</Button>}{!m.d.sample && /^https?:\/\//.test(url) && <a className="inline-flex items-center gap-2 rounded-lg bg-raised px-4 py-2 font-medium hover:bg-line" href={`${url}/sensor.htm?id=${rawId(f.id)}`} target="_blank" rel="noopener noreferrer">Open in PRTG<ExternalLink size={16} /></a>}</div>
     </>
   );
 }
@@ -229,7 +230,7 @@ export function Report() {
     <>
       <div className="noprint mb-6 flex flex-wrap items-center justify-between gap-4"><p className="text-soft">One page for your manager or your customer. It uses the period you selected.</p><Button strong onClick={() => print()}><Printer size={17} />Print or save as PDF</Button></div>
       <article className="sheet mx-auto max-w-[860px] rounded-xl px-14 py-12 shadow-2xl max-sm:px-6">
-        <p className="faint">IT service report, {date(a.start)} to {date(a.to)}{m.d.sample && '. Demo environment · Simulated data'}</p>
+        <p className="faint">IT service report, {date(a.start)} to {date(a.to)}{m.d.sites && `. ${m.d.sites.filter((s) => s.on).map((s) => s.name).join(', ')}`}{m.d.sample && '. Demo environment · Simulated data'}</p>
         <h1 className="wide mt-2 text-[34px] leading-[1.1]">{!known.length ? 'Not enough data to judge the services' : hit === known.length && !dim ? 'All services met their target' : `${hit} of ${known.length} services met their target`}</h1>
         <p className="mt-4 text-base">Services were interrupted for {span(a.lost)} in total{a.cost !== null && <>, which cost about <b>{money(a.cost, settings.currency)}</b></>}. {headline(a)}.{dim > 0 && ` ${plural(dim, 'service')} could not be judged, because PRTG did not watch ${dim === 1 ? 'it' : 'them'} enough.`}</p>
         <H>Services</H>

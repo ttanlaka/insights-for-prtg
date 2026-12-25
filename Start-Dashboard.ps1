@@ -13,7 +13,7 @@ if ($PSVersionTable.PSVersion.Major -gt 5) { throw 'Please start this with "Star
 
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $keyFile = "$DataFolder\key.json"
-$script:prtg = $null                     # address and key while the app is running
+$script:active = @()                     # addresses and keys of all servers while the app is running
 $bytes = New-Object byte[] 24
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $secret = [BitConverter]::ToString($bytes).Replace('-', '')   # only the page we open knows this
@@ -30,14 +30,45 @@ public class PrtgCertificates : ICertificatePolicy {
 '@
 [Net.ServicePointManager]::CertificatePolicy = New-Object PrtgCertificates
 
-function Get-SavedKey {
-    if (-not (Test-Path $keyFile)) { return $null }
-    try {
-        $k = Get-Content $keyFile -Raw | ConvertFrom-Json
-        $plain = (New-Object Net.NetworkCredential '', (ConvertTo-SecureString $k.key)).Password
-        @{ Server = [string]$k.server; Key = $plain; Trust = [bool]$k.trust }
+function Get-ServerId([string]$Server) {      # also the name of the history file, so it must stay the same
+    $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($utf8.GetBytes($Server.ToLower()))
+    [BitConverter]::ToString($hash, 0, 6).Replace('-', '').ToLower()
+}
+function Get-ServerName($Name, [string]$Server) {
+    $n = ([string]$Name).Trim(); if (-not $n) { $n = ([uri]$Server).Host }
+    $n.Substring(0, [Math]::Min(40, $n.Length))
+}
+function Get-SavedServers {
+    if (-not (Test-Path $keyFile)) { return }
+    try { $file = Get-Content $keyFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return }
+    # Before version 0.6 there was only one server in this file.
+    foreach ($k in $(if ($file.PSObject.Properties['servers']) { $file.servers } else { $file })) {
+        try {
+            $plain = (New-Object Net.NetworkCredential '', (ConvertTo-SecureString $k.key)).Password
+            @{ Id = Get-ServerId $k.server; Name = Get-ServerName $k.name $k.server; Server = [string]$k.server; Key = $plain; Trust = [bool]$k.trust; Saved = $true }
+        }
+        catch { }                            # saved by another Windows account
     }
-    catch { $null }
+}
+function Save-Servers($List) {
+    if (-not @($List).Count) { if (Test-Path $keyFile) { Remove-Item $keyFile }; return }
+    [void][IO.Directory]::CreateDirectory($DataFolder)
+    $safe = @($List | ForEach-Object { @{ name = $_.Name; server = $_.Server; trust = $_.Trust; key = (ConvertTo-SecureString $_.Key -AsPlainText -Force | ConvertFrom-SecureString) } })   # only this Windows user can read the keys
+    [IO.File]::WriteAllText($keyFile, (@{ v = 2; servers = $safe } | ConvertTo-Json -Depth 4), $utf8)
+}
+function Get-Target($Request) {
+    $id = $Request.QueryString['server']; $t = $script:active | Where-Object { $_.Id -eq $id } | Select-Object -First 1
+    if (-not $t) { throw 'Not connected.' }
+    $t
+}
+function Get-Public($List) { , @($List | Where-Object { $_ } | ForEach-Object { @{ id = $_.Id; name = $_.Name; server = $_.Server; saved = [bool]$_.Saved } }) }
+function Test-Reach($Target) {
+    # A switched-off server would block the app for a long time. Ask quickly first, unless a proxy is in between.
+    $u = [uri]$Target.Server; $proxy = [Net.WebRequest]::DefaultWebProxy
+    if ($proxy -and -not $proxy.IsBypassed($u)) { return }
+    $tcp = New-Object Net.Sockets.TcpClient
+    try { $wait = $tcp.BeginConnect($u.DnsSafeHost, $u.Port, $null, $null); if (-not $wait.AsyncWaitHandle.WaitOne(4000)) { throw 'PRTG could not be reached at this address. It did not answer.' } }
+    finally { $tcp.Close() }
 }
 function Read-Prtg($Target, [string]$Query, [string]$Page = 'table.json') {
     [PrtgCertificates]::TrustedHost = if ($Target.Trust) { ([uri]$Target.Server).Authority } else { '' }
@@ -55,18 +86,14 @@ function Read-Prtg($Target, [string]$Query, [string]$Page = 'table.json') {
     }
     finally { $web.Dispose() }
 }
-function Get-HistoryFile {
-    if (-not $script:prtg) { throw 'Not connected.' }
-    $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($utf8.GetBytes($script:prtg.Server.ToLower()))
-    "$DataFolder\history-$([BitConverter]::ToString($hash, 0, 6).Replace('-', '').ToLower()).json"
-}
+function Get-HistoryFile($Target) { "$DataFolder\history-$($Target.Id).json" }
 function Send($Context, [int]$Code, [string]$Type, [string]$Text) {
     $b = $utf8.GetBytes($Text); $r = $Context.Response
     $r.StatusCode = $Code; $r.ContentType = "$Type; charset=utf-8"; $r.ContentLength64 = $b.Length
     $r.Headers.Add('Cache-Control', 'no-store'); $r.Headers.Add('X-Content-Type-Options', 'nosniff'); $r.Headers.Add('X-Frame-Options', 'DENY')
     $r.OutputStream.Write($b, 0, $b.Length); $r.Close()
 }
-function Send-Json($Context, $Data) { Send $Context 200 'application/json' ($Data | ConvertTo-Json -Compress) }
+function Send-Json($Context, $Data) { Send $Context 200 'application/json' ($Data | ConvertTo-Json -Compress -Depth 5) }
 function Read-Body($Request) { $s = New-Object IO.StreamReader $Request.InputStream, $utf8; try { $s.ReadToEnd() } finally { $s.Dispose() } }
 
 function Invoke-Route($c) {
@@ -76,52 +103,64 @@ function Invoke-Route($c) {
     if ($path -notlike '/api/*') { Send $c 404 'text/plain' 'Not found'; return }
     if ($q.Headers['X-Secret'] -cne $secret) { Send $c 403 'text/plain' 'Please start the app again.'; return }
     switch ("$($q.HttpMethod) $path") {
-        'GET /api/status' { $k = Get-SavedKey; Send-Json $c @{ saved = [bool]$k; server = $(if ($k) { $k.Server } else { '' }) } }
+        'GET /api/status' { Send-Json $c @{ servers = (Get-Public (Get-SavedServers)) } }
+        'POST /api/open' {      # a saved key only ever goes to its own server
+            $new = @(Get-SavedServers | Where-Object { $script:active.Id -notcontains $_.Id })
+            $script:active = @($new) + @($script:active); Send-Json $c @{ servers = (Get-Public $script:active) }
+        }
         'POST /api/connect' {
             $b = Read-Body $q | ConvertFrom-Json
-            if ($b.saved) { $t = Get-SavedKey; if (-not $t) { throw 'There is no saved key.' } }     # a saved key only ever goes to its own server
-            else {
-                $server = ([string]$b.server).Trim().TrimEnd('/')
-                if ($server -notmatch '^https?://') { $server = "https://$server" }
-                $u = $null
-                if (-not [uri]::TryCreate($server, 'Absolute', [ref]$u) -or -not $u.Host) { throw 'This address does not look right.' }
-                if (-not $b.key) { throw 'Please paste your API key.' }
-                $t = @{ Server = $u.GetLeftPart('Authority'); Key = ([string]$b.key).Trim(); Trust = [bool]$b.trust }
-            }
+            $server = ([string]$b.server).Trim().TrimEnd('/')
+            if ($server -notmatch '^https?://') { $server = "https://$server" }
+            $u = $null
+            if (-not [uri]::TryCreate($server, 'Absolute', [ref]$u) -or -not $u.Host) { throw 'This address does not look right.' }
+            if (-not $b.key) { throw 'Please paste your API key.' }
+            $server = $u.GetLeftPart('Authority')
+            $t = @{ Id = Get-ServerId $server; Name = Get-ServerName $b.name $server; Server = $server; Key = ([string]$b.key).Trim(); Trust = [bool]$b.trust; Saved = [bool]$b.remember }
+            if (-not $b.name) { $same = @($script:active) + @(Get-SavedServers) | Where-Object { $_.Id -eq $t.Id } | Select-Object -First 1; if ($same) { $t.Name = $same.Name } }
+            Test-Reach $t
             $answer = Read-Prtg $t 'content=sensors&columns=objid&count=1' | ConvertFrom-Json
             if (-not $answer.PSObject.Properties['sensors']) { throw 'This address answered, but it does not look like PRTG.' }
-            $script:prtg = $t
-            if (-not $b.saved -and $b.remember) {
-                [void][IO.Directory]::CreateDirectory($DataFolder)
-                $safe = ConvertTo-SecureString $t.Key -AsPlainText -Force | ConvertFrom-SecureString   # only this Windows user can read it
-                [IO.File]::WriteAllText($keyFile, (@{ server = $t.Server; key = $safe; trust = $t.Trust } | ConvertTo-Json), $utf8)
-            }
-            Send-Json $c @{ server = $t.Server; version = [string]$answer.'prtg-version' }
+            $script:active = @($script:active | Where-Object { $_.Id -ne $t.Id }) + $t
+            if ($t.Saved) { Save-Servers (@(Get-SavedServers | Where-Object { $_.Id -ne $t.Id }) + $t) }
+            Send-Json $c @{ id = $t.Id; name = $t.Name; server = $t.Server; saved = $t.Saved }
         }
-        'POST /api/forget' { if (Test-Path $keyFile) { Remove-Item $keyFile }; Send-Json $c @{ ok = $true } }
+        'POST /api/rename' {
+            $b = Read-Body $q | ConvertFrom-Json; $saved = @(Get-SavedServers)
+            foreach ($t in @($script:active) + $saved) { if ($t.Id -eq $b.id) { $t.Name = Get-ServerName $b.name $t.Server } }
+            if ($saved.Id -contains $b.id) { Save-Servers $saved }
+            Send-Json $c @{ ok = $true }
+        }
+        'POST /api/forget' {
+            $b = Read-Body $q | ConvertFrom-Json
+            $script:active = @($script:active | Where-Object { $_.Id -ne $b.id })
+            $saved = @(Get-SavedServers); if ($saved.Id -contains $b.id) { Save-Servers @($saved | Where-Object { $_.Id -ne $b.id }) }
+            Send-Json $c @{ ok = $true }
+        }
         'GET /api/table' {
-            if (-not $script:prtg) { throw 'Not connected.' }
+            $t = Get-Target $q
             $start = [int]$q.QueryString['start']
             $query = switch ($q.QueryString['content']) {
                 'sensors' { 'content=sensors&columns=objid,name,device,group,parentid,status,message,lastvalue,tags,lastdown' }
                 'messages' { "content=messages&columns=objid,datetime,status,message&filter_drel=$(if ($q.QueryString['span'] -in 'today', '7days') { $q.QueryString['span'] } else { '12months' })" + ((601, 603, 604, 605, 606, 607, 608, 609, 610, 615 | ForEach-Object { "&filter_status=$_" }) -join '') }
                 default { throw 'Unknown table.' }
             }
-            Send $c 200 'application/json' (Read-Prtg $script:prtg "$query&count=2500&start=$start")
+            if ($start -eq 0 -and $q.QueryString['content'] -eq 'sensors') { Test-Reach $t }
+            Send $c 200 'application/json' (Read-Prtg $t "$query&count=2500&start=$start")
         }
         'GET /api/trend' {      # one value per day for one sensor
-            if (-not $script:prtg) { throw 'Not connected.' }
+            $t = Get-Target $q
             $day = [datetime]::Today
-            Send $c 200 'application/json' (Read-Prtg $script:prtg "id=$([int]$q.QueryString['id'])&avg=86400&sdate=$($day.AddDays(-60).ToString('yyyy-MM-dd-HH-mm-ss'))&edate=$($day.ToString('yyyy-MM-dd-HH-mm-ss'))&usecaption=1" 'historicdata.json')
+            Send $c 200 'application/json' (Read-Prtg $t "id=$([int]$q.QueryString['id'])&avg=86400&sdate=$($day.AddDays(-60).ToString('yyyy-MM-dd-HH-mm-ss'))&edate=$($day.ToString('yyyy-MM-dd-HH-mm-ss'))&usecaption=1" 'historicdata.json')
         }
-        'GET /api/settings' { $f = (Get-HistoryFile).Replace('history-', 'settings-'); Send $c 200 'application/json' $(if (Test-Path $f) { [IO.File]::ReadAllText($f, $utf8) } else { 'null' }) }
+        'GET /api/settings' { $f = (Get-HistoryFile (Get-Target $q)).Replace('history-', 'settings-'); Send $c 200 'application/json' $(if (Test-Path $f) { [IO.File]::ReadAllText($f, $utf8) } else { 'null' }) }
         'POST /api/settings' {
-            $f = (Get-HistoryFile).Replace('history-', 'settings-'); $text = Read-Body $q; [void]($text | ConvertFrom-Json)
+            $f = (Get-HistoryFile (Get-Target $q)).Replace('history-', 'settings-'); $text = Read-Body $q; [void]($text | ConvertFrom-Json)
             [void][IO.Directory]::CreateDirectory($DataFolder); [IO.File]::WriteAllText($f, $text, $utf8); Send-Json $c @{ ok = $true }
         }
-        'GET /api/history' { $f = Get-HistoryFile; Send $c 200 'application/json' $(if (Test-Path $f) { [IO.File]::ReadAllText($f, $utf8) } else { 'null' }) }
+        'GET /api/history' { $f = Get-HistoryFile (Get-Target $q); Send $c 200 'application/json' $(if (Test-Path $f) { [IO.File]::ReadAllText($f, $utf8) } else { 'null' }) }
         'POST /api/history' {
-            $f = Get-HistoryFile; $text = Read-Body $q
+            $f = Get-HistoryFile (Get-Target $q); $text = Read-Body $q
             if ($text -notlike '{"v":1,*}') { throw 'The history was not saved, because it is incomplete.' }
             [void][IO.Directory]::CreateDirectory($DataFolder)
             [IO.File]::WriteAllText("$f.new", $text, $utf8)

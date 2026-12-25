@@ -1,5 +1,5 @@
 // What depends on what, how a failure spread, and why a device is the probable root. No drawing in here.
-import { median, plural, type Cause, type Device, type Incident, type Model, type Settings } from './analysis.ts';
+import { median, plural, siteOf, type Cause, type Device, type Incident, type Model, type Settings } from './analysis.ts';
 import { analyse, evidence, NETWORK } from './noise.ts';
 
 /** set: chosen by the user. seen: they kept failing together. PRTG does not tell this app about real cables. */
@@ -9,7 +9,7 @@ export function dependencies(m: Model, s: Settings): Map<number, Link> {
   const loops = (dev: number, to: number) => { for (let p: number | undefined = to; p !== undefined; p = out.get(p)?.parent) if (p === dev) return true; return false; };
   const proof = new Map<number, [number, number]>();
   for (const x of r.rules) if (x.kind === 'dep') { const e = evidence(r, x); x.members!.forEach((d, i) => proof.set(d, [e.filter((y) => y.after[i] !== null).length, e.length])); }
-  for (const d in parents) { const p = parents[d]; if (p && m.devices.has(+d) && m.devices.has(p) && !loops(+d, p)) { const [hits, of] = proof.get(+d) ?? [0, 0]; out.set(+d, { parent: p, kind: 'set', hits, of }); } }
+  for (const d in parents) { const p = parents[d]; if (p && m.devices.has(+d) && m.devices.has(p) && siteOf(+d) === siteOf(p) && !loops(+d, p)) { const [hits, of] = proof.get(+d) ?? [0, 0]; out.set(+d, { parent: p, kind: 'set', hits, of }); } }
   for (const x of r.rules) if (x.kind === 'dep') for (const d of x.members!) if (parents[d] === undefined && !loops(d, x.master!)) { const [hits, of] = proof.get(d)!; out.set(d, { parent: x.master!, kind: 'seen', hits, of }); }
   return out;
 }
@@ -28,13 +28,15 @@ export function layout(m: Model, links: Map<number, Link>, folded: Set<string>):
   const size = (v: Device): number => 1 + (kids.get(v.id) ?? []).reduce((n, k) => n + size(k), 0);
   const place = (n: Node, below: (() => Node)[]) => { nodes.push(n); const ys = below.map((f) => f().y); n.y = ys.length ? (ys[0] + ys[ys.length - 1]) / 2 : row++; return n; };
   const dev = (v: Device, up: string, depth: number): Node => place({ key: 'd' + v.id, kind: 'dev', id: v.id, name: v.name, depth, y: 0, up, hidden: 0 }, (kids.get(v.id) ?? []).map((k) => () => dev(k, 'd' + v.id, depth + 1)));
-  place({ key: 'root', kind: 'root', id: 0, name: 'PRTG', depth: 0, y: 0, up: null, hidden: 0 }, [...groups].map(([g, list]) => () => {
-    const shut = folded.has(g), n = place({ key: 'g' + g, kind: 'group', id: 0, name: g, depth: 1, y: 0, up: 'root', hidden: shut ? list.reduce((a, v) => a + size(v), 0) : 0 }, shut ? [] : list.sort((a, b) => size(b) - size(a)).map((v) => () => dev(v, 'g' + g, 2)));
+  const tops = new Map<number, [string, Device[]][]>(); for (const g of groups) { const s = siteOf(g[1][0].id); tops.get(s)?.push(g) ?? tops.set(s, [g]); }
+  for (const [site, own] of tops) place({ key: 'root' + site, kind: 'root', id: 0, name: m.d.sites?.[site].name ?? 'PRTG', depth: 0, y: 0, up: null, hidden: 0 }, own.map(([g, list]) => () => {
+    const shut = folded.has(g), n = place({ key: 'g' + g, kind: 'group', id: 0, name: g, depth: 1, y: 0, up: 'root' + site, hidden: shut ? list.reduce((a, v) => a + size(v), 0) : 0 }, shut ? [] : list.sort((a, b) => size(b) - size(a)).map((v) => () => dev(v, 'g' + g, 2)));
     row += 0.5; return n;
   }));
   return { nodes, rows: row };
 }
 
+export const incidentKey = (x: Incident) => `${x.t}|${x.list[0].id}`;
 /** One incident as a list of moments: a device gets its first alarm, or its last one ends. */
 export type Moment = { t: number; dev: number; down: boolean; sensors: number };
 export function moments(x: Incident): Moment[] {

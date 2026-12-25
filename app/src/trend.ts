@@ -6,9 +6,9 @@ export const period = (ms: number) => { const d = Math.round(ms / DAY); return d
 export type Versus = { now: Answers; before: Answers; half: boolean; length: string };
 export function versus(m: Model, a: Answers, days: number, s: Settings): Versus | null {
   const len = a.to - a.from;
-  if (a.from - len >= m.oldest) return { now: a, before: answer(m, days, s, [a.from - len, a.from - 1]), half: false, length: period(len) };
-  const mid = (a.start + a.to) / 2; if (a.to - mid < 3 * DAY) return null;
-  return { now: answer(m, days, s, [mid, a.to]), before: answer(m, days, s, [a.start, mid - 1]), half: true, length: period(a.to - mid) };
+  if (a.from - len >= m.full) return { now: a, before: answer(m, days, s, [a.from - len, a.from - 1]), half: false, length: period(len) };
+  const begin = Math.max(a.start, m.full), mid = (begin + a.to) / 2; if (a.to - mid < 3 * DAY) return null;
+  return { now: answer(m, days, s, [mid, a.to]), before: answer(m, days, s, [begin, mid - 1]), half: true, length: period(a.to - mid) };
 }
 /** Small counts are shown as they are, because "50 % more" says nothing about 2 and 3. */
 export type Change = { dir: -1 | 0 | 1; text: string };

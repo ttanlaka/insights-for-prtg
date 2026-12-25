@@ -5,9 +5,9 @@ import type { Answers, Failure, Iv, Model, Settings } from './analysis.ts';
 import type { Result } from './noise.ts';
 
 export type View = 'overview' | 'timeline' | 'map' | 'causes' | 'emails' | 'services' | 'forecast' | 'gaps' | 'log' | 'report';
-export type Nav = { view: View; cause?: string; fix?: string; incident?: number; service?: string; dev?: number; still?: boolean; why?: string; q?: string; failure?: Failure };
+export type Nav = { view: View; cause?: string; fix?: string; incident?: string; service?: string; dev?: number; still?: boolean; why?: string; q?: string; failure?: Failure };
 export type Theme = 'dark' | 'light';
-export type Ctx = { m: Model; a: Answers; mail: Result; days: number; range: Iv | null; setRange: (r: Iv | null) => void; theme: Theme; settings: Settings; setSettings: (s: Settings) => void; nav: Nav; go: (n: Nav) => void; trendStep: [number, number] | null };
+export type Ctx = { m: Model; a: Answers; mail: Result; days: number; range: Iv | null; setRange: (r: Iv | null) => void; theme: Theme; settings: Settings; setSettings: (s: Settings) => void; nav: Nav; go: (n: Nav) => void; only: string | null; setOnly: (id: string | null) => void; trendStep: [number, number] | null };
 export const AppContext = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppContext);
 

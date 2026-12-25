@@ -1,6 +1,6 @@
 // Finds unnecessary alarm emails and replays the history with fixes switched on or off.
 // It works on the failures from build(), so this screen and all others count the same things. All times in here are in seconds.
-import { plural, type Finding, type Model, type Parents } from './analysis.ts';
+import { plural, siteOf, type Finding, type Model, type Parents } from './analysis.ts';
 
 export type Options = { delay?: number; times?: number; first?: number[]; off?: string[]; parents?: Parents };
 export type Alarm = { key: string; id: number; dev: number; start: number; end: number; by: string };
@@ -29,7 +29,7 @@ export function analyse(m: Model, from: number, to: number, o: Options = {}): Re
   for (const a of down) count.set(a.dev, (count.get(a.dev) ?? 0) + 1);
   down.forEach((a, i) => {
     const hit = new Set<number>();
-    for (const step of [-1, 1]) for (let j = i + step; j >= 0 && j < down.length && Math.abs(down[j].start - a.start) <= TOGETHER; j += step) if (down[j].dev !== a.dev) hit.add(down[j].dev);
+    for (const step of [-1, 1]) for (let j = i + step; j >= 0 && j < down.length && Math.abs(down[j].start - a.start) <= TOGETHER; j += step) if (down[j].dev !== a.dev && siteOf(down[j].dev) === siteOf(a.dev)) hit.add(down[j].dev);
     const p = pairs.get(a.dev) ?? new Map<number, number>(); pairs.set(a.dev, p); hit.forEach((x) => p.set(x, (p.get(x) ?? 0) + 1));
   });
   const follows = new Map<number, Map<number, number>>();   // follows[a][b]: how often b failed when a failed, if that is nearly always
@@ -38,7 +38,7 @@ export function analyse(m: Model, from: number, to: number, o: Options = {}): Re
   // Who is more likely the cause? Chosen by the user, then network equipment, then the one with most followers.
   const rank = (x: number) => (first.has(x) ? 1e9 : 0) + (NETWORK.test(devices.get(x)!) ? 1e6 : 0) + 100 * (follows.get(x)?.size ?? 0) + 1 / (1 + x);
   const master = new Map<number, number>(), unsure = new Set<number>(), told = o.parents ?? {}, circle = (b: number, a: number) => { let p: number | undefined = a; while (p !== undefined && p !== b) p = master.get(p); return p === b; };
-  for (const b in told) if (told[b] && devices.has(+b) && devices.has(told[b]) && !circle(+b, told[b])) master.set(+b, told[b]);
+  for (const b in told) if (told[b] && devices.has(+b) && devices.has(told[b]) && siteOf(+b) === siteOf(told[b]) && !circle(+b, told[b])) master.set(+b, told[b]);
   for (const b of count.keys()) {
     if (told[b] !== undefined) continue;
     let best: { a: number; hits: number; rank: number; both: boolean } | null = null;

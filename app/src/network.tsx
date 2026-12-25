@@ -1,9 +1,9 @@
 // The network as a tree. Shows the state now, or plays one failure back step by step.
 import { Check, ChevronLeft, Minus, Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { plural, span, type Cause, type Incident } from './analysis.ts';
+import { plural, siteOf, span, type Cause, type Incident } from './analysis.ts';
 import { Device, kindOf } from './devices.tsx';
-import { circular, dependencies, explain, layout, moments, type Link } from './network.ts';
+import { circular, dependencies, explain, incidentKey, layout, moments, type Link } from './network.ts';
 import { Button, Empty, Head, hover, useApp, when } from './ui.tsx';
 import { states } from './wall.tsx';
 
@@ -23,21 +23,23 @@ export function WhyRoot({ c }: { c: Cause }) {
   );
 }
 
-const ROW = 33, X = (d: number) => (d === 0 ? 22 : d === 1 ? 118 : 292 + (d - 2) * 196), short = (s: string) => (s.length > 20 ? s.slice(0, 19) + '…' : s);
+const ROW = 33, column = (d: number) => (d === 0 ? 22 : d === 1 ? 118 : 292 + (d - 2) * 196), short = (s: string) => (s.length > 20 ? s.slice(0, 19) + '…' : s);
 type Look = 'down' | 'warn' | 'dark' | 'up' | 'was' | 'calm';
 const COLOR: Record<Look, string> = { down: 'var(--color-down)', warn: 'var(--color-warn)', dark: 'var(--color-dark)', up: 'var(--color-ink)', was: 'var(--color-up)', calm: 'var(--color-edge)' };
 
 export function NetworkMap() {
   const { m, a, nav, go, settings, setSettings } = useApp(), links = useLinks(), now = useMemo(() => states(m), [m]), big = m.devices.size > 70;
   const [folded, setFolded] = useState(() => new Set<string>(big ? [...new Set([...m.devices.values()].map((v) => v.group))] : [])), [picked, pick] = useState<number | null>(null);
-  const list = useMemo(() => a.incidents.filter((x) => x.devs.size > 1).sort((x, y) => y.devs.size - x.devs.size || y.list.length - x.list.length).slice(0, 14), [a]), inc = nav.incident === undefined ? undefined : a.incidents.find((x) => x.t === nav.incident);
-  const open = (x?: Incident) => { pick(null); if (x) setFolded((o) => new Set([...o].filter((g) => !x.list.some((f) => f.group === g)))); go({ view: 'map', incident: x?.t }); };
+  const list = useMemo(() => a.incidents.filter((x) => x.devs.size > 1).sort((x, y) => y.devs.size - x.devs.size || y.list.length - x.list.length).slice(0, 14), [a]), inc = nav.incident === undefined ? undefined : a.incidents.find((x) => incidentKey(x) === nav.incident);
+  const open = (x?: Incident) => { pick(null); if (x) setFolded((o) => new Set([...o].filter((g) => !x.list.some((f) => f.group === g)))); go({ view: 'map', incident: x && incidentKey(x) }); };
   const steps = useMemo(() => (inc ? moments(inc) : []), [inc]), [at, setAt] = useState(0), [playing, play] = useState(false);
   useEffect(() => { setAt(0); play(!!inc && !matchMedia('(prefers-reduced-motion: reduce)').matches); if (!inc) setAt(0); }, [inc]);
   useEffect(() => { if (!playing) return; if (at >= steps.length) { play(false); return; } const t = setTimeout(() => setAt(at + 1), at === 0 ? 700 : Math.max(180, Math.min(750, 9000 / steps.length))); return () => clearTimeout(t); }, [playing, at, steps]);
   const { nodes, rows } = useMemo(() => layout(m, links, folded), [m, links, folded]), by = new Map(nodes.map((n) => [n.key, n]));
+  // Long server names push the rest of the tree to the right.
+  const wide = Math.max(...nodes.filter((n) => n.kind === 'root').map((n) => Math.min(20, n.name.length) * 8.2 + 16), 64), X = (d: number) => column(d) + (d ? wide - 64 : 0);
   const during = new Map<number, Look>(); for (const s of steps.slice(0, at)) during.set(s.dev, s.down ? 'down' : 'was');
-  const look = (id: number): Look => (inc ? during.get(id) ?? 'calm' : now.get(id)?.state ?? 'calm'), W = X(Math.max(2, ...nodes.map((n) => n.depth))) + 190, H = rows * ROW + 20, Y = (n: { y: number }) => n.y * ROW + 22, end = (n: { name: string; depth: number }) => X(n.depth) + (n.depth ? 19 : 14) + (n.depth ? Math.min(20, n.name.length) * 6.9 + 6 : 28);
+  const look = (id: number): Look => (inc ? during.get(id) ?? 'calm' : now.get(id)?.state ?? 'calm'), W = X(Math.max(2, ...nodes.map((n) => n.depth))) + 190, H = rows * ROW + 20, Y = (n: { y: number }) => n.y * ROW + 22, end = (n: { name: string; depth: number }) => (n.depth ? X(n.depth) + 25 + Math.min(20, n.name.length) * 6.9 : wide);
   const cause = inc && a.causes.find((c) => c.incidents.includes(inc)), seen = [...links.values()].filter((l) => l.kind === 'seen').length, set = links.size - seen, last = at ? steps[at - 1] : null, v = picked === null ? null : m.devices.get(picked);
   return (
     <>
@@ -49,7 +51,7 @@ export function NetworkMap() {
             <svg width={W} height={H} className="tree block" role="group" aria-label="Devices and what they depend on">
               {nodes.map((n) => { const p = n.up ? by.get(n.up)! : null; if (!p) return null; const l = n.kind === 'dev' ? links.get(n.id) : undefined, x1 = end(p), x2 = X(n.depth) - 14, mid = (x1 + x2) / 2, hot = n.kind === 'dev' && look(n.id) === 'down' && inc && (!l || look(l.parent) === 'down'); return <path key={n.key} d={`M${x1} ${Y(p)}C${mid} ${Y(p)} ${mid} ${Y(n)} ${x2} ${Y(n)}`} className={`wire wire-${l?.kind ?? 'in'} ${hot && l ? 'hot' : ''}`} />; })}
               {nodes.map((n) => {
-                if (n.kind === 'root') return <text key={n.key} x={8} y={Y(n) + 5} fontWeight={650} fontSize={14} fill="var(--color-ink)">PRTG</text>;
+                if (n.kind === 'root') return <text key={n.key} x={8} y={Y(n) + 5} fontWeight={650} fontSize={14} fill="var(--color-ink)">{short(n.name)}</text>;
                 if (n.kind === 'group') { const flip = () => setFolded((o) => { const s = new Set(o); if (!s.delete(n.name)) s.add(n.name); return s; }); return <g key={n.key} tabIndex={0} role="button" aria-expanded={!n.hidden} aria-label={n.name} className="knot" onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter') flip(); }}><rect x={X(1) - 12} y={Y(n) - 14} width={end(n) - X(1) + 14} height={28} rx={7} fill="var(--color-raised)" /><text x={X(1)} y={Y(n) + 5} fontWeight={600} fontSize={13.5} fill="var(--color-ink)">{short(n.name)}</text>{n.hidden > 0 && <text x={end(n) + 12} y={Y(n) + 5} fontSize={13} fill="var(--color-soft)">{plural(n.hidden, 'device')}, click to open</text>}</g>; }
                 const s = look(n.id), l = links.get(n.id);
                 return <g key={n.key} tabIndex={0} role="button" aria-label={n.name} className={`knot ${picked === n.id ? 'on' : ''}`} style={{ color: COLOR[s], ['--cut' as string]: 'var(--color-surface)' }} onClick={() => pick(n.id)} onKeyDown={(e) => { if (e.key === 'Enter') pick(n.id); }} {...hover(`${n.name}\n${inc ? { down: 'has an alarm', was: 'is back', calm: 'not affected so far' }[s as 'down'] : now.get(n.id)?.text ?? 'no state known'}${l ? `\nDepends on ${m.devices.get(l.parent)!.name}${l.kind === 'set' ? ', set by you' : `, failed with it ${l.hits} of ${l.of} times`}` : ''}`)}>
@@ -69,7 +71,7 @@ export function NetworkMap() {
               {cause && <><h3 className="wide mt-7 mb-3 text-base">Probable root cause</h3><WhyRoot c={cause} /><Button className="mt-5" onClick={() => go({ view: 'causes', cause: cause.key })}>See all {cause.incidents.length} times</Button></>}
             </> : <>
               <h2 className="wide text-xl">Replay a failure</h2><p className="mt-1 mb-2 text-soft">The biggest ones in this period.</p>
-              {list.length ? <ul>{list.map((x) => <li key={x.t} className="border-b border-line"><button type="button" onClick={() => open(x)} className="group flex w-full items-center gap-3 py-2.5 text-left"><Play size={15} className="flex-none text-soft group-hover:text-ink" fill="currentColor" /><span className="min-w-0 flex-1"><span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{x.title}</span><span className="text-sm text-soft">{when(x.t)}, {span(x.end - x.t)}</span></span></button></li>)}</ul> : <Empty>No failure in this period hit more than one device.</Empty>}
+              {list.length ? <ul>{list.map((x) => <li key={incidentKey(x)} className="border-b border-line"><button type="button" onClick={() => open(x)} className="group flex w-full items-center gap-3 py-2.5 text-left"><Play size={15} className="flex-none text-soft group-hover:text-ink" fill="currentColor" /><span className="min-w-0 flex-1"><span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{x.title}</span><span className="text-sm text-soft">{when(x.t)}, {span(x.end - x.t)}</span></span></button></li>)}</ul> : <Empty>No failure in this period hit more than one device.</Empty>}
             </>}
         </aside>
       </div>
@@ -78,7 +80,7 @@ export function NetworkMap() {
 }
 
 function Pick({ dev, links, close, save }: { dev: number; links: Map<number, Link>; close: () => void; save: (parent?: number) => void }) {
-  const { m, go, settings } = useApp(), v = m.devices.get(dev)!, link = links.get(dev), own = settings.parents?.[dev], others = [...m.devices.values()].filter((x) => !circular(links, dev, x.id)).sort((a, b) => +(b.group === v.group) - +(a.group === v.group) || a.name.localeCompare(b.name));
+  const { m, go, settings } = useApp(), v = m.devices.get(dev)!, link = links.get(dev), own = settings.parents?.[dev], others = [...m.devices.values()].filter((x) => siteOf(x.id) === siteOf(dev) && !circular(links, dev, x.id)).sort((a, b) => +(b.group === v.group) - +(a.group === v.group) || a.name.localeCompare(b.name));
   return (
     <>
       <button type="button" onClick={close} className="mb-3 inline-flex items-center gap-1 text-soft hover:text-ink"><ChevronLeft size={17} />Back</button>

@@ -10,7 +10,11 @@ export type Data = {
   sensors: Record<string, [name: string, device: string, group: string, dev: number]>;
   rows: [id: number, t: number, code: number, text?: string][];
   live?: Record<string, Live>; trends?: Trend[]; sample?: boolean;
+  /** Only with several servers. on: it is part of this view. */
+  sites?: { id: string; name: string; url: string; now: number; error?: string; on: boolean }[];
 };
+/** With several servers, the ids of server number i start at i * SLOT. */
+export const SLOT = 1e10, siteOf = (id: number) => Math.floor(id / SLOT), rawId = (id: number) => id % SLOT;
 export type ServiceSetting = { cost?: number; target?: number; hours?: 'all' | 'work'; skip?: number[] };
 /** delay: how many seconds PRTG waits. off: fixes that are switched off. first: devices the user named as the cause. */
 export type MailChoice = { delay?: number; off?: string[]; first?: number[] };
@@ -21,7 +25,8 @@ export type Parents = Record<number, number>;
 export type Failure = { id: number; t: number; end: number | null; len: number; text: string; sensor: string; device: string; group: string; dev: number; why: Reason; pattern: string; warned: number; inc: Incident };
 export type Incident = { t: number; end: number; open: boolean; list: Failure[]; devs: Set<number>; title: string };
 export type Device = { id: number; name: string; group: string; sensors: number[]; ping: boolean; down: Iv[] };
-export type Model = { d: Data; oldest: number; failures: Failure[]; incidents: Incident[]; devices: Map<number, Device>; blind: { id: number; t: number; end: number }[]; last: Map<number, { t: number; code: number }> };
+/** since: the oldest record of each server. full: from here on, all of them have records. */
+export type Model = { d: Data; oldest: number; since: Map<number, number>; full: number; failures: Failure[]; incidents: Incident[]; devices: Map<number, Device>; blind: { id: number; t: number; end: number }[]; last: Map<number, { t: number; code: number }> };
 
 const DOWN = 608, UNKNOWN = 601, WARNING = 609, PAUSED = new Set([603, 604, 605, 606, 615]);
 
@@ -91,10 +96,12 @@ export function build(d: Data): Model {
   failures.forEach((f) => { f.len = (f.end ?? d.now) - f.t; });
 
   // Failures that start within two minutes of each other belong to one incident.
-  const incidents: Incident[] = []; let c: Incident | null = null, last = 0;
+  // Two servers can fail in the same minute by chance, so an incident never spans two of them.
+  const incidents: Incident[] = [], recent = new Map<number, { c: Incident; last: number }>();
   for (const f of failures) {
-    if (!c || f.t - last > 2 * MIN || f.t - c.t > 10 * MIN) { c = { t: f.t, end: 0, open: false, list: [], devs: new Set(), title: '' }; incidents.push(c); }
-    last = f.t; c.list.push(f); c.devs.add(f.dev); f.inc = c;
+    const site = siteOf(f.id), r = recent.get(site); let c = r?.c;
+    if (!c || f.t - r!.last > 2 * MIN || f.t - c.t > 10 * MIN) { c = { t: f.t, end: 0, open: false, list: [], devs: new Set(), title: '' }; incidents.push(c); }
+    recent.set(site, { c, last: f.t }); c.list.push(f); c.devs.add(f.dev); f.inc = c;
   }
   for (const x of incidents) {
     const groups = new Set(x.list.map((f) => f.group)), n = new Set(x.list.map((f) => f.id)).size, a = x.list[0];
@@ -111,7 +118,9 @@ export function build(d: Data): Model {
     const lists = (pings.length ? pings : v.sensors).map((id) => union(bySensor.get(id) ?? []));
     v.down = lists.reduce((a, b) => (a.length ? cross(a, b) : a));
   }
-  return { d, oldest: d.rows.length ? d.rows[0][1] : d.now, failures, incidents, devices, blind, last: state };
+  const since = new Map<number, number>(); for (const id in d.sensors) since.set(siteOf(+id), d.now);
+  if (since.size > 1) { const left = new Set(since.keys()); for (const r of d.rows) { const s = siteOf(r[0]); if (left.delete(s)) { since.set(s, r[1]); if (!left.size) break; } } } else if (d.rows.length) for (const s of since.keys()) since.set(s, d.rows[0][1]);
+  return { d, oldest: d.rows.length ? d.rows[0][1] : d.now, since, full: since.size ? Math.max(...since.values()) : d.now, failures, incidents, devices, blind, last: state };
 }
 
 /* ---------- Answers for one period ---------- */
@@ -129,14 +138,16 @@ export type Answers = {
 /** Down for more than a week without a break: probably switched off for good. It does not count for its service unless the user wants it to. */
 const isParked = (v: Device, now: number) => { const l = v.down[v.down.length - 1]; return !!l && l[1] >= now && now - l[0] > 7 * DAY; };
 
-function services(m: Model, start: number, to: number, s: Settings): Service[] {
+function services(m: Model, begin: number, to: number, s: Settings): Service[] {
   const { now } = m.d;
   return countBy([...m.devices.values()], (v) => v.group).map(({ key: name, list }) => {
+    // Before its server's first record, nobody knows how a service was.
+    const oldest = m.since.get(siteOf(list[0].id)) ?? m.oldest, start = Math.max(begin, oldest);
     const o = s.services[name] ?? {}, parked = new Set(list.filter((v) => isParked(v, now)).map((v) => v.id)), skip = new Set(o.skip ?? parked), counted = list.filter((v) => !skip.has(v.id)), target = o.target ?? 99.5, hours = o.hours ?? 'all', rate = o.cost ?? 0;
     const frame = (a: number, b: number): Iv[] => (b <= a ? [] : hours === 'work' ? workHours(a, b) : [[a, b]]);
     const all = union(counted.flatMap((v) => v.down.map((x) => [...x] as Iv))), win = frame(start, to), down = cross(all, win), window = total(win), lost = total(down), share = window ? 1 - lost / window : 1;
     const months: Service['months'] = [], d = new Date(now); d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() - 11);
-    for (let i = 0; i < 12; i++) { const a = +d; d.setMonth(d.getMonth() + 1); const w = frame(Math.max(a, m.oldest), Math.min(+d, now)), t = total(w); months.push({ t: a, share: t ? 1 - total(cross(all, w)) / t : null }); }
+    for (let i = 0; i < 12; i++) { const a = +d; d.setMonth(d.getMonth() + 1); const w = frame(Math.max(a, oldest), Math.min(+d, now)), t = total(w); months.push({ t: a, share: t ? 1 - total(cross(all, w)) / t : null }); }
     const allowed = window * (1 - target / 100), ids = new Set(counted.flatMap((v) => v.sensors)), all2 = Math.max(0, to - start) * ids.size;
     // Nobody can say a service was fine when PRTG did not watch it.
     const seen = all2 > 0 ? 1 - m.blind.reduce((x, b) => x + (ids.has(b.id) ? Math.max(0, Math.min(b.end, to) - Math.max(b.t, start)) : 0), 0) / all2 : 0, known = seen >= 0.9;
@@ -191,12 +202,12 @@ export function forecast(points: number[], limit: number): { perDay: number; day
 function forecasts(m: Model): Forecast[] {
   return (m.d.trends ?? []).filter((t) => m.d.sensors[t.id] && t.points.length).map((t) => {
     const s = m.d.sensors[t.id], text = m.failures.filter((f) => f.id === t.id).pop()?.text ?? '', hit = /limit of (\d+(?:[.,]\d+)?) ?%/i.exec(text), limit = hit ? parseFloat(hit[1].replace(',', '.')) : 10, f = forecast(t.points, limit);
-    return { id: t.id, name: s[0], device: s[1], channel: t.channel, points: t.points, now: +t.points[t.points.length - 1].toFixed(1), limit, ...f };
+    return { id: t.id, name: s[0], device: m.devices.get(s[3])!.name, channel: t.channel, points: t.points, now: +t.points[t.points.length - 1].toFixed(1), limit, ...f };
   }).sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9) || a.now - b.now);
 }
 
 function darkTimes(m: Model, start: number, to: number) {
-  const list = m.blind.filter((b) => b.end > start && b.t < to).map((b) => ({ ...b, t: Math.max(b.t, start), end: Math.min(b.end, to) })).sort((a, b) => a.t - b.t), n = Object.keys(m.d.sensors).length;
+  const list = m.blind.filter((b) => b.end > start && b.t < to).map((b) => ({ ...b, t: Math.max(b.t, start), end: Math.min(b.end, to) })).sort((a, b) => a.t - b.t);
   const dark: (Dark & { ids: Set<number>; last: number })[] = [], open = new Map<string, typeof dark[0]>();
   for (const b of list) {
     const g = m.d.sensors[b.id][2]; let c = open.get(g);
@@ -204,7 +215,7 @@ function darkTimes(m: Model, start: number, to: number) {
     c.last = b.t; c.end = Math.max(c.end, b.end); c.ids.add(b.id);
   }
   for (const c of dark) { const s = [...c.ids].map((id) => m.d.sensors[id]); c.sensors = c.ids.size; c.devices = [...new Set(s.map((x) => x[1]))]; c.groups = [...new Set(s.map((x) => x[2]))]; }
-  const span = (to - start) * n;
+  let span = 0; for (const id in m.d.sensors) span += Math.max(0, to - Math.max(start, m.since.get(siteOf(+id)) ?? start));
   return { dark: dark as Dark[], seen: span > 0 ? 1 - list.reduce((a, b) => a + b.end - b.t, 0) / span : 1 };
 }
 
@@ -214,7 +225,7 @@ function watching(m: Model): Watch[] {
   for (const id in m.d.live ?? {}) {
     const l = m.d.live![id], kind = KIND[l.status], s = m.d.sensors[id]; if (!kind || !s) continue;
     const e = m.last.get(+id), fits = e && (kind === 'warning' ? e.code === WARNING : kind === 'unknown' ? e.code === UNKNOWN : kind === 'paused' ? PAUSED.has(e.code) : kind === 'unusual' ? e.code === 610 : e.code === DOWN);
-    out.push({ id: +id, kind, since: fits ? e.t : null, sensor: s[0], device: s[1], text: l.message });
+    out.push({ id: +id, kind, since: fits ? e.t : null, sensor: s[0], device: m.devices.get(s[3])!.name, text: l.message });
   }
   return out.sort((a, b) => (a.since ?? 0) - (b.since ?? 0));
 }

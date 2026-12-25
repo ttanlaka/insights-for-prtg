@@ -13,6 +13,8 @@ It needs Windows and a PRTG server. There is nothing to install, and it never ch
 1. Download [Insights-for-PRTG.zip](https://github.com/ttanlaka/insights-for-prtg/releases/latest/download/Insights-for-PRTG.zip), unpack it and double-click **Start Dashboard.cmd**. The app opens in its own window. Windows may ask first, because the file comes from the internet.
 2. Choose **Look at sample data** to try it, or enter your PRTG address and an API key with **read access**.
 
+You can add more PRTG servers later with **PRTG servers** in the menu. All screens then show them together, or only the one you pick.
+
 In PRTG you create the key under Setup, Account Settings, API Keys. **Put an icon on my desktop** makes the next start quicker.
 
 ## What you see
@@ -41,7 +43,7 @@ The strip at the top shows the whole year. Move or resize the window on it, and 
 PRTG normally deletes failure records after 30 days. There are two ways to keep more:
 
 - In PRTG, open Setup, System Administration, Core Server, Historic Data Purging and set the log file records to 365 days.
-- Open this app at least once a month. It saves the records it reads in the `data` folder.
+- Open this app at least once a month. It saves the records it reads in the `data` folder, one file for each server.
 
 Records that PRTG has already deleted do not come back.
 
@@ -56,7 +58,8 @@ Records that PRTG has already deleted do not come back.
 - A **service** is a PRTG group. It is interrupted while at least one of its devices is down. You can leave devices out.
 - A **device** is down when its Ping is down. Without Ping, all its sensors must be down.
 - A crossed limit, such as a full disk, is an alarm but not an interruption.
-- Failures that start within two minutes of each other count as one event.
+- Failures that start within two minutes of each other count as one event. With several PRTG servers, an event never spans two of them.
+- With several servers, each one only counts from its own first record. If one cannot be reached, its time since then counts as not seen, not as uptime.
 - Devices that have been down for more than a week without a break are left out of the service numbers and listed under Blind spots.
 - When PRTG watched a service for less than 90 % of the time, the app shows **Unknown** instead of a result.
 - The app cannot see your notification settings, so it counts one **email** for every time a sensor was down longer than the waiting time you choose. An email counts as avoidable only if the device it would depend on was down at the same moment and sent its own email.

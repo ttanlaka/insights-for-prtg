@@ -1,8 +1,8 @@
 // The start page: one widget for every question people ask first. People can move and hide them.
 import { motion } from 'motion/react';
-import { ArrowRight, Check, CircleCheck, CircleHelp, CircleX, GripVertical, ListChecks, MonitorCheck, Plus, RotateCcw, ServerCrash, Settings2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Check, CircleCheck, CircleHelp, CircleX, GripVertical, ListChecks, MonitorCheck, Plus, RotateCcw, Server, ServerCrash, Settings2, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { countBy, DAY, headline, median, money, percent, plural, span, type Finding } from './analysis.ts';
+import { countBy, DAY, headline, median, money, percent, plural, siteOf, span, type Finding } from './analysis.ts';
 import { Device } from './devices.tsx';
 import { SCREEN } from './icons.tsx';
 import { analyse } from './noise.ts';
@@ -42,17 +42,17 @@ const tone = (f: Finding) => (f.tone === 'red' ? 'text-down' : f.tone === 'amber
 
 /* ---------- The widgets and their places ---------- */
 /** size: the least columns out of 12. */
-const WIDGETS = { now: ['Right now', 3], services: ['Services', 3], emails: ['Alarm emails', 3], disk: ['Next full disk', 3], first: ['Do these first', 5], devices: ['Devices that fail most', 4], seen: ['Seen by PRTG', 3], wall: ['Your devices', 12] } as const;
+const WIDGETS = { sites: ['Your PRTG servers', 12], now: ['Right now', 3], services: ['Services', 3], emails: ['Alarm emails', 3], disk: ['Next full disk', 3], first: ['Do these first', 5], devices: ['Devices that fail most', 4], seen: ['Seen by PRTG', 3], wall: ['Your devices', 12] } as const;
 type Id = keyof typeof WIDGETS;
 const ALL = Object.keys(WIDGETS) as Id[];
 type Places = { order: Id[]; hidden: Id[] };
 function read(): Places {
-  try { const p = JSON.parse(localStorage.getItem('home') ?? '') as Places, order = [...new Set(p.order)].filter((x) => ALL.includes(x)); return { order: [...order, ...ALL.filter((x) => !order.includes(x))], hidden: p.hidden.filter((x) => ALL.includes(x)) }; } catch { return { order: ALL, hidden: [] }; }
+  try { const p = JSON.parse(localStorage.getItem('home') ?? '') as Places, order = [...new Set(p.order)].filter((x) => ALL.includes(x)); return { order: [...ALL.filter((x) => x === 'sites' && !order.includes(x)), ...order, ...ALL.filter((x) => x !== 'sites' && !order.includes(x))], hidden: p.hidden.filter((x) => ALL.includes(x)) }; } catch { return { order: ALL, hidden: [] }; }
 }
 function Board({ widgets }: { widgets: Record<Id, ReactNode> }) {
   const [places, keep] = useState(read), [edit, setEdit] = useState(false), [held, hold] = useState<Id | null>(null), [ref, w] = useWidth<HTMLDivElement>(), latest = useRef(places), wait = useRef(0); latest.current = places;
   const save = (p: Places) => { latest.current = p; keep(p); try { localStorage.setItem('home', JSON.stringify(p)); } catch { /* private window */ } };
-  const shown = places.order.filter((x) => !places.hidden.includes(x)), cols = pack(shown.map((x) => (w >= 1040 ? WIDGETS[x][1] : w >= 620 ? Math.min(12, WIDGETS[x][1] > 3 ? 12 : 6) : 12)));
+  const shown = places.order.filter((x) => widgets[x] && !places.hidden.includes(x)), cols = pack(shown.map((x) => (w >= 1040 ? WIDGETS[x][1] : w >= 620 ? Math.min(12, WIDGETS[x][1] > 3 ? 12 : 6) : 12)));
   const put = (id: Id, at: Id) => { const { order, hidden } = latest.current, from = order.indexOf(id), to = order.indexOf(at); if (from === to) return; const next = order.filter((x) => x !== id); next.splice(to, 0, id); save({ order: next, hidden }); };
   const step = (id: Id, by: number) => { const at = shown[shown.indexOf(id) + by]; if (at) put(id, at); };
   const grab = (id: Id) => ({
@@ -65,7 +65,7 @@ function Board({ widgets }: { widgets: Record<Id, ReactNode> }) {
     <>
       <div className="mt-6 mb-3 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
         {edit && <p className="mr-auto text-soft">Drag a widget to its new place, or hide it with the cross.</p>}
-        {edit && places.hidden.map((x) => <button key={x} type="button" onClick={() => save({ ...places, hidden: places.hidden.filter((y) => y !== x) })} className="inline-flex items-center gap-1.5 rounded-full border border-edge px-3 py-1 text-sm font-medium hover:bg-raised"><Plus size={15} />{WIDGETS[x][0]}</button>)}
+        {edit && places.hidden.filter((x) => widgets[x]).map((x) => <button key={x} type="button" onClick={() => save({ ...places, hidden: places.hidden.filter((y) => y !== x) })} className="inline-flex items-center gap-1.5 rounded-full border border-edge px-3 py-1 text-sm font-medium hover:bg-raised"><Plus size={15} />{WIDGETS[x][0]}</button>)}
         {edit && <button type="button" onClick={() => save({ order: ALL, hidden: [] })} className="inline-flex items-center gap-1.5 px-2 py-1 text-sm font-medium text-soft hover:text-ink"><RotateCcw size={15} />Start over</button>}
         {edit ? <Button strong className="py-1!" onClick={() => setEdit(false)}><Check size={16} />Done</Button> : <button type="button" onClick={() => setEdit(true)} className="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-soft hover:text-ink"><Settings2 size={16} />Arrange widgets</button>}
       </div>
@@ -84,13 +84,21 @@ function Board({ widgets }: { widgets: Record<Id, ReactNode> }) {
 }
 
 export function Home() {
-  const { m, a, mail, days, go, settings } = useApp(), now = useMemo(() => [...states(m)].map(([id, s]) => ({ v: m.devices.get(id)!, s: s.state })), [m]), down = now.filter((x) => x.s === 'down'), look = [...down, ...now.filter((x) => x.s === 'warn')];
+  const { m, a, mail, days, go, settings, setOnly } = useApp(), now = useMemo(() => [...states(m)].map(([id, s]) => ({ v: m.devices.get(id)!, s: s.state })), [m]), down = now.filter((x) => x.s === 'down'), look = [...down, ...now.filter((x) => x.s === 'warn')];
   const active = a.services.filter((s) => s.window > 0), known = active.filter((s) => s.known), hit = known.filter((s) => s.ok).length, disk = a.forecasts[0], top = countBy(a.failures, (f) => f.dev).slice(0, 8);
   const v = useMemo(() => versus(m, a, days, settings), [m, a, days, settings.services]);   // eslint-disable-line
   const sent = useMemo(() => { const o = { delay: settings.mail?.delay }, n = (x: typeof a) => analyse(m, x.from, x.to, o).before; return v && change(n(v.now), n(v.before)); }, [m, v, settings.mail?.delay]);   // eslint-disable-line
   const t = useMemo(() => { const b = buckets(a), at = (i: number) => (b[i].to - b[i].from < 2 * DAY ? `From ${when(b[i].from)}` : `${short(b[i].from)} to ${short(b[i].to)}`); return { at, hit: devicesHit(b, a), lost: lostTime(b, a), mail: tally(b, mail.alarms.map((x) => x.start * 1000)), blind: unseen(b, m) }; }, [m, a, mail]);
   const than = !v ? '' : v.half ? ` in the last ${v.length}` : ` than the ${v.length} before`, typical = (x: typeof a) => median(x.incidents.map((i) => i.end - i.t)), devs = (x: typeof a) => new Set(x.failures.map((f) => f.dev)).size, dark = a.dark.slice().sort((x, y) => (y.end - y.t) * y.sensors - (x.end - x.t) * x.sensors).slice(0, 4);
   const widgets: Record<Id, ReactNode> = {
+    sites: (m.d.sites?.filter((s) => s.on).length ?? 0) > 1 && <section className={BOX}>
+      <Title icon={Server}>Your PRTG servers</Title>
+      <ul className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,230px),1fr))] gap-3">{m.d.sites!.map((s, i) => { const own = now.filter((x) => siteOf(x.v.id) === i), bad = own.filter((x) => x.s === 'down').length, lost = a.services.filter((x) => siteOf(x.devices[0].id) === i).reduce((n, x) => n + x.lost, 0); return (
+        <li key={s.id}><button type="button" onClick={() => setOnly(s.id)} className="group h-full w-full rounded-lg bg-raised px-4 py-3 text-left transition-colors hover:bg-line">
+          <span className="flex items-center gap-2.5"><i className={`led led-${s.error ? 'dark' : bad ? 'down' : 'up'} flex-none`} /><span className="min-w-0 flex-1 truncate font-semibold">{s.name}</span><ArrowRight size={16} className="flex-none text-soft group-hover:text-ink" /></span>
+          <span className={`mt-1 block ${s.error ? 'text-dark' : bad ? 'text-down' : 'text-soft'}`}>{s.error ? `Not reachable, read ${when(s.now)}` : bad ? `${bad} of ${plural(own.length, 'device')} with an alarm` : `${plural(own.length, 'device')}, no alarm now`}</span>
+          <span className="block text-sm text-soft">{plural(a.failures.filter((f) => siteOf(f.id) === i).length, 'alarm')} in this period, {span(lost)} interrupted</span></button></li>); })}</ul>
+    </section>,
     now: <Card icon={MonitorCheck} title="Right now" to={{ view: 'log', still: true }} more="See the open alarms" trend={<><Spark values={t.hit} label="Devices with an alarm over the period" say={(i) => `${t.at(i)}\n${plural(t.hit[i], 'device')} with an alarm`} /><p className="mt-1 text-sm text-soft">Devices with alarms over time</p></>}>
       <Big tone={down.length ? 'text-down' : 'text-up'}>{down.length ? <Num value={down.length} show={(n) => String(Math.round(n))} /> : 'All up'}</Big>
       <p className="mt-1 text-soft">{down.length ? `of ${plural(now.length, 'device')} ${down.length === 1 ? 'has' : 'have'} an alarm` : `${plural(now.length, 'device')} answered`}</p>

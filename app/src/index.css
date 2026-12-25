@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+@font-face { font-family: 'Archivo'; src: url('@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2') format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; font-display: block; }
+
+/* The status colours are the ones PRTG users already know: red down, yellow warning, green up, blue not monitored. */
+@theme {
+  --font-sans: 'Archivo', 'Segoe UI', system-ui, sans-serif;
+  --color-bg: #0d1214;
+  --color-surface: #141b1e;
+  --color-raised: #1d272b;
+  --color-line: #273338;
+  --color-edge: #3d4d53;
+  --color-ink: #eef4f4;
+  --color-soft: #9fb2b6;
+  --color-down: #ff5c4f;
+  --color-warn: #f6bb42;
+  --color-up: #57cb92;
+  --color-dark: #86a9e6;
+}
+@layer base {
+  html { color-scheme: dark; scrollbar-color: var(--color-edge) transparent; }
+  body { background: var(--color-bg); color: var(--color-ink); font-size: 15px; line-height: 1.5; }
+  button, select, summary { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .55; }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  h1, h2, h3 { text-wrap: balance; }
+  ::selection { background: var(--color-down); color: #1b0503; }
+  svg text { font-family: inherit; }
+}
+@utility wide { font-stretch: 112%; font-weight: 640; letter-spacing: -0.012em; }
+@utility num { font-stretch: 88%; font-weight: 620; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+@utility field { background: var(--color-bg); border: 1px solid var(--color-edge); border-radius: 7px; padding: 8px 11px; }
+
+.dev { cursor: pointer; outline: none; }
+.dev .dot { fill: var(--color-down); fill-opacity: .4; stroke: var(--color-down); stroke-width: 1.25; transition: fill-opacity .2s; }
+.dev.zero .dot { fill: #46565c; fill-opacity: 1; stroke: none; }
+.dev:hover .dot, .dev:focus-visible .dot { fill-opacity: .75; stroke: #fff; }
+.dev.hit .dot { fill-opacity: .95; }
+.beat { fill: none; stroke: var(--color-down); animation: beat 2.2s ease-out infinite; }
+@keyframes beat { from { stroke-opacity: 1; transform: scale(1); } to { stroke-opacity: 0; transform: scale(1.5); } }
+@media (prefers-reduced-motion: reduce) { .beat { animation: none; } }
+
+/* The report is a white page, on screen and on paper. */
+.sheet { background: #fff; color: #14201f; }
+.sheet .faint { color: #55676b; }
+.sheet .rule { border-color: #d5dddf; }
+@media print {
+  @page { size: A4; margin: 14mm; }
+  html, body { background: #fff; color-scheme: light; }
+  .noprint { display: none !important; }
+  .sheet { box-shadow: none !important; padding: 0 !important; margin: 0 !important; max-width: none !important; border-radius: 0 !important; }
+  main { padding: 0 !important; }
+  main > div { opacity: 1 !important; transform: none !important; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

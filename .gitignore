@@ -1,0 +1,8 @@
+# Your key, your history and saved copies stay on this PC
+data/
+prtg-failures-*
+prtg-insights-*
+prtg-errors-*
+*.zip
+app/node_modules/
+app/dist/

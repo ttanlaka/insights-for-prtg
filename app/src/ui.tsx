@@ -1,11 +1,13 @@
 import { animate, AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import type { Answers, Failure, Model, Settings } from './analysis.ts';
+import type { Answers, Failure, Iv, Model, Settings } from './analysis.ts';
+import type { Result } from './noise.ts';
 
-export type View = 'overview' | 'causes' | 'services' | 'forecast' | 'gaps' | 'log' | 'report';
-export type Nav = { view: View; cause?: string; service?: string; dev?: number; still?: boolean; why?: string; q?: string; failure?: Failure };
-export type Ctx = { m: Model; a: Answers; days: number; settings: Settings; setSettings: (s: Settings) => void; nav: Nav; go: (n: Nav) => void; trendStep: [number, number] | null };
+export type View = 'overview' | 'timeline' | 'causes' | 'emails' | 'services' | 'forecast' | 'gaps' | 'log' | 'report';
+export type Nav = { view: View; cause?: string; fix?: string; service?: string; dev?: number; still?: boolean; why?: string; q?: string; failure?: Failure };
+export type Theme = 'dark' | 'light';
+export type Ctx = { m: Model; a: Answers; mail: Result; days: number; range: Iv | null; setRange: (r: Iv | null) => void; theme: Theme; settings: Settings; setSettings: (s: Settings) => void; nav: Nav; go: (n: Nav) => void; trendStep: [number, number] | null };
 export const AppContext = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppContext);
 
@@ -20,7 +22,7 @@ export function tip(e?: { clientX: number; clientY: number }, text?: string) {
   t.textContent = text; t.style.opacity = '1';
   t.style.left = Math.max(4, Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8)) + 'px'; t.style.top = Math.min(e.clientY + 16, innerHeight - t.offsetHeight - 8) + 'px';
 }
-export const Tip = () => <div ref={(n) => { tipNode = n; }} className="noprint pointer-events-none fixed z-50 max-w-72 rounded-md border border-edge bg-black px-2.5 py-1.5 text-sm whitespace-pre-line opacity-0 transition-opacity duration-100" />;
+export const Tip = () => <div ref={(n) => { tipNode = n; }} className="noprint pointer-events-none fixed z-50 max-w-72 rounded-md border border-edge bg-pop px-2.5 shadow-lg shadow-black/20 py-1.5 text-sm whitespace-pre-line opacity-0 transition-opacity duration-100" />;
 export const hover = (text: string) => ({ onPointerMove: (e: PointerEvent) => tip(e, text), onPointerLeave: () => tip() });
 
 export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -40,10 +42,10 @@ export function Num({ value, show }: { value: number; show: (n: number) => strin
 }
 export function Pills<T extends string | number>({ items, value, onChange, label }: { items: [T, string][]; value: T; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className="flex w-fit max-w-full flex-wrap rounded-lg bg-raised p-0.5">
+    <div role="group" aria-label={label} className="flex w-fit max-w-full flex-wrap rounded-full bg-raised p-0.5">
       {items.map(([k, t]) => (
-        <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)} className="relative rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-soft transition-colors hover:text-ink aria-pressed:text-bg">
-          {k === value && <motion.span layoutId={'pill-' + label} className="absolute inset-0 rounded-md bg-ink" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+        <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)} className="relative rounded-full px-3 py-1 text-sm font-medium whitespace-nowrap text-soft transition-colors hover:text-ink aria-pressed:text-bg">
+          {k === value && <motion.span layoutId={'pill-' + label} className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
           <span className="relative">{t}</span>
         </button>
       ))}
@@ -51,10 +53,10 @@ export function Pills<T extends string | number>({ items, value, onChange, label
   );
 }
 export const Button = ({ children, strong, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { strong?: boolean }) =>
-  <button type="button" {...p} className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 font-medium transition-colors ${strong ? 'bg-ink text-bg hover:bg-white' : 'bg-raised hover:bg-line'} ${p.className ?? ''}`}>{children}</button>;
+  <button type="button" {...p} className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 font-medium transition-colors ${strong ? 'bg-ink text-bg hover:opacity-85' : 'bg-raised hover:bg-line'} ${p.className ?? ''}`}>{children}</button>;
 
 export const Head = ({ title, children }: { title: string; children?: ReactNode }) => (
-  <div className="mb-8 max-w-3xl"><h1 className="wide text-[34px] leading-[1.12]">{title}</h1>{children && <p className="mt-3 max-w-[62ch] text-base text-soft">{children}</p>}</div>
+  <div className="mb-8 max-w-4xl"><h1 className="wide text-[clamp(30px,3vw,46px)] leading-[1.06]">{title}</h1>{children && <p className="mt-3 max-w-[62ch] text-base text-soft">{children}</p>}</div>
 );
 export const Section = ({ title, note, children, className = '' }: { title: string; note?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={className}><h2 className="wide text-xl leading-tight">{title}</h2>{note && <p className="mt-1.5 max-w-[68ch] text-soft">{note}</p>}<div className="mt-4">{children}</div></section>
@@ -83,7 +85,7 @@ export function Ticks({ items, from, to, height = 22, tone = 'down' }: { items: 
   const [ref, w] = useWidth<HTMLDivElement>(), X = (t: number) => (Math.max(t, from) - from) / (to - from) * w;
   return (
     <div ref={ref} className="w-full overflow-hidden rounded-[4px] bg-raised" style={{ height }}>
-      {w > 0 && <svg width={w} height={height} role="img" aria-label={`${items.length} times in this period`}>{items.map((x, i) => <rect key={i} x={Math.min(w - 2, X(x.t))} width={Math.max(2.5, X(x.end) - X(x.t))} height={height} fill={x.on ? '#fff' : `var(--color-${tone})`} {...hover(x.text)} />)}</svg>}
+      {w > 0 && <svg width={w} height={height} role="img" aria-label={`${items.length} times in this period`}>{items.map((x, i) => <rect key={i} x={Math.min(w - 2, X(x.t))} width={Math.max(2.5, X(x.end) - X(x.t))} height={height} fill={x.on ? 'var(--color-ink)' : `var(--color-${tone})`} {...hover(x.text)} />)}</svg>}
     </div>
   );
 }

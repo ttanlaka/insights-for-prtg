@@ -39,6 +39,6 @@ export function sample(now = Date.now()): Data {
   set(sensor('mail-gateway', 'Disk Free'), 7, 'Paused by user', 61 * DAY, 604);
   set(sensor('db-main', 'CPU Load'), 4, '88 % (Total) is above the warning limit of 85 %', 23 * DAY, 609);
   rows.sort((a, b) => a[1] - b[1]);
-  const line = (dev: string, last: number, perDay: number, wobble: number): Trend => ({ id: sensor(dev, 'Disk Free'), channel: 'Free Space C:', points: Array.from({ length: 60 }, (_, i) => +(last - perDay * (59 - i) + (r() - 0.5) * wobble).toFixed(1)) });
-  return { v: 1, server: 'Sample data, all made up', now, sensors, rows, live, sample: true, trends: [line('db-main', 21.5, -0.62, 1.2), line('nas-north', 9, -0.31, 1), line('vm-host-1', 34, -0.18, 1.5), line('web-1', 58, 0.01, 2), line('print-server', 47, -0.01, 3)] };
+  const line = (dev: string, last: number, perDay: number, wobble: number): Trend => ({ id: sensor(dev, 'Disk Free'), channel: 'Free Space C:', points: Array.from({ length: 60 }, (_, i) => +(last - perDay * (59 - i) + ((r() - 0.5) + 1.3 * Math.sin(i / 4 + dev.length) * (59 - i) / 59) * wobble).toFixed(1)) });
+  return { v: 1, server: 'Sample data, all made up', now, sensors, rows, live, sample: true, trends: [line('db-main', 21.5, -0.62, 1.9), line('nas-north', 9, -0.31, 1), line('vm-host-1', 34, -0.18, 1.5), line('web-1', 58, 0.01, 2), line('print-server', 47, -0.01, 3)] };
 }

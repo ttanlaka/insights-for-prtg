@@ -5,39 +5,82 @@
 /* The status colours are the ones PRTG users already know: red down, yellow warning, green up, blue not monitored. */
 @theme {
   --font-sans: 'Archivo', 'Segoe UI', system-ui, sans-serif;
-  --color-bg: #0d1214;
-  --color-surface: #141b1e;
-  --color-raised: #1d272b;
-  --color-line: #273338;
-  --color-edge: #3d4d53;
-  --color-ink: #eef4f4;
-  --color-soft: #9fb2b6;
-  --color-down: #ff5c4f;
-  --color-warn: #f6bb42;
-  --color-up: #57cb92;
-  --color-dark: #86a9e6;
+  --color-bg: #0b0c0e;
+  --color-surface: #131519;
+  --color-raised: #1f2228;
+  --color-line: #262a31;
+  --color-edge: #4a515c;
+  --color-pop: #16181d;
+  --color-ink: #f3f4f6;
+  --color-soft: #a3aab5;
+  --color-mute: #69717e;
+  --color-down: #ff5a45;
+  --color-warn: #f2b134;
+  --color-up: #45c486;
+  --color-dark: #7ea6ff;
+}
+[data-theme='light'] {
+  --color-bg: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-raised: #e6e9ee;
+  --color-line: #d8dce3;
+  --color-edge: #a4acb9;
+  --color-pop: #ffffff;
+  --color-ink: #0e1116;
+  --color-soft: #555d69;
+  --color-mute: #9aa2ae;
+  --color-down: #d62f1b;
+  --color-warn: #a86500;
+  --color-up: #117a47;
+  --color-dark: #2c60ca;
 }
 @layer base {
   html { color-scheme: dark; scrollbar-color: var(--color-edge) transparent; }
+  html[data-theme='light'] { color-scheme: light; }
   body { background: var(--color-bg); color: var(--color-ink); font-size: 15px; line-height: 1.5; }
   button, select, summary { cursor: pointer; }
   button:disabled { cursor: default; opacity: .55; }
   :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
   h1, h2, h3 { text-wrap: balance; }
-  ::selection { background: var(--color-down); color: #1b0503; }
+  ::selection { background: var(--color-down); color: var(--color-bg); }
   svg text { font-family: inherit; }
 }
-@utility wide { font-stretch: 112%; font-weight: 640; letter-spacing: -0.012em; }
-@utility num { font-stretch: 88%; font-weight: 620; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+@utility wide { font-stretch: 100%; font-weight: 620; letter-spacing: -0.026em; }
+@utility num { font-stretch: 92%; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
 @utility field { background: var(--color-bg); border: 1px solid var(--color-edge); border-radius: 7px; padding: 8px 11px; }
 
-.dev { cursor: pointer; outline: none; }
-.dev .dot { fill: var(--color-down); fill-opacity: .4; stroke: var(--color-down); stroke-width: 1.25; transition: fill-opacity .2s; }
-.dev.zero .dot { fill: #46565c; fill-opacity: 1; stroke: none; }
-.dev:hover .dot, .dev:focus-visible .dot { fill-opacity: .75; stroke: #fff; }
-.dev.hit .dot { fill-opacity: .95; }
-.beat { fill: none; stroke: var(--color-down); animation: beat 2.2s ease-out infinite; }
-@keyframes beat { from { stroke-opacity: 1; transform: scale(1); } to { stroke-opacity: 0; transform: scale(1.5); } }
+/* Device tiles with a status light */
+.led { width: 7px; height: 7px; border-radius: 50%; background: var(--led); }
+.led-down { --led: var(--color-down); } .led-warn { --led: var(--color-warn); } .led-up { --led: var(--color-up); } .led-dark { --led: var(--color-dark); }
+.tile { background: var(--color-surface); border: 1px solid var(--color-line); transition: border-color .15s, transform .15s; }
+.tile:hover { border-color: var(--color-edge); transform: translateY(-2px); }
+.tile-art { color: var(--color-ink); opacity: .82; }
+.tile-down { border-color: var(--color-down); } .tile-down .tile-art { color: var(--color-down); opacity: 1; }
+.tile-warn .tile-art { color: var(--color-warn); opacity: 1; } .tile-dark .tile-art { opacity: .38; }
+.tile-down .led { animation: blink 1.6s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .tile-down .led { animation: none; } }
+
+/* The network of failures */
+.net .ring { fill: var(--color-ink); fill-opacity: .028; }
+.net .lnk { fill: none; stroke: var(--color-soft); stroke-opacity: .34; transition: stroke-opacity .15s; }
+.net .nam { fill: var(--color-soft); pointer-events: none; paint-order: stroke; stroke: var(--color-bg); stroke-width: 3px; stroke-linejoin: round; }
+.net .cnt { fill: var(--color-bg); pointer-events: none; }
+.net .pill { fill: var(--color-ink); stroke: var(--color-bg); stroke-width: 1.5; }
+.net .art { color: var(--color-bg); --cut: var(--color-down); pointer-events: none; }
+.dev.zero .art { --cut: var(--color-edge); }
+.net.quiet .nam { visibility: hidden; }
+.net.quiet .dev.on .nam { visibility: visible; }
+.dev { cursor: pointer; outline: none; transition: opacity .15s; }
+.dev .dot { fill: var(--color-down); }
+.dev.zero .dot { fill: var(--color-edge); }
+.net.focus .dev:not(.on) { opacity: .22; }
+.net.focus .lnk:not(.on) { stroke-opacity: .06; }
+.net.focus .lnk.on { stroke: var(--color-ink); stroke-opacity: .85; }
+.net.focus .dev.on .nam { fill: var(--color-ink); }
+.dev:focus-visible .dot { stroke: var(--color-ink); stroke-width: 2.5; }
+.beat { fill: none; stroke: var(--color-down); pointer-events: none; animation: beat 2.2s ease-out infinite; }
+@keyframes beat { from { stroke-opacity: 1; transform: scale(1); } to { stroke-opacity: 0; transform: scale(1.7); } }
 @media (prefers-reduced-motion: reduce) { .beat { animation: none; } }
 
 /* The report is a white page, on screen and on paper. */
@@ -53,3 +96,6 @@
   main > div { opacity: 1 !important; transform: none !important; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* The report fits on one page. */
+@media print { .sheet { zoom: .78; } }

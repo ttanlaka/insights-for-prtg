@@ -50,7 +50,6 @@ test('the hidden problems in the sample data are found, and the sums agree', () 
   const m = build(sample(now)), a = answer(m, 365, SAMPLE_SETTINGS), sum = (l: number[]) => l.reduce((x, y) => x + y, 0);
   assert.equal(sum(a.causes.map((c) => c.list.length)), a.failures.length);
   assert.equal(a.causes[0].key, 'wide|Warehouse');
-  assert.ok(a.dependencies.some((d) => d.group === 'Warehouse' && d.master?.name === 'router-wh'));
   assert.ok(a.causes.some((c) => c.title.includes('backup-nas') && c.note.includes('2:00')));
   assert.ok(a.dark.length === 9 && a.dark.every((d) => d.groups.join() === 'Branch South'));
   assert.equal(a.watch.length, 3); assert.ok(a.watch.every((w) => w.since));

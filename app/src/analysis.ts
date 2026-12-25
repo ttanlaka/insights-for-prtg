@@ -12,7 +12,9 @@ export type Data = {
   live?: Record<string, Live>; trends?: Trend[]; sample?: boolean;
 };
 export type ServiceSetting = { cost?: number; target?: number; hours?: 'all' | 'work'; skip?: number[] };
-export type Settings = { currency: string; services: Record<string, ServiceSetting> };
+/** delay: how many seconds PRTG waits. off: fixes that are switched off. first: devices the user named as the cause. */
+export type MailChoice = { delay?: number; off?: string[]; first?: number[] };
+export type Settings = { currency: string; services: Record<string, ServiceSetting>; mail?: MailChoice };
 
 export type Failure = { id: number; t: number; end: number | null; len: number; text: string; sensor: string; device: string; group: string; dev: number; why: Reason; pattern: string; warned: number; inc: Incident };
 export type Incident = { t: number; end: number; open: boolean; list: Failure[]; devs: Set<number>; title: string };
@@ -113,30 +115,29 @@ export function build(d: Data): Model {
 /* ---------- Answers for one period ---------- */
 export type Service = { name: string; devices: Device[]; counted: Device[]; parked: Set<number>; down: Iv[]; lost: number; window: number; share: number; target: number; allowed: number; ok: boolean; seen: number; known: boolean; cost: number | null; rate: number; hours: 'all' | 'work'; months: { t: number; share: number | null }[] };
 export type Cause = { key: string; title: string; means: string; checks: string[]; note: string; list: Failure[]; incidents: Incident[]; devs: Set<number>; time: number; outage: number; cost: number | null; open: boolean; last: number };
-export type Dependency = { key: string; group: string; devices: Device[]; master: Device | null; times: number; saved: number };
 export type Watch = { id: number; kind: 'paused' | 'ack' | 'warning' | 'unknown' | 'unusual'; since: number | null; sensor: string; device: string; text: string };
 export type Dark = { t: number; end: number; sensors: number; devices: string[]; groups: string[] };
-export type Forecast = { id: number; name: string; device: string; channel: string; points: number[]; now: number; perDay: number; limit: number; days: number | null };
+export type Forecast = { id: number; name: string; device: string; channel: string; points: number[]; now: number; perDay: number; limit: number; days: number | null; soonest: number | null; latest: number | null; fast: number; slow: number; noise: number };
 export type Finding = { key: string; tone: 'red' | 'amber' | 'blue'; title: string; text: string; impact: string; unit: string; go: { view: string; cause?: string; service?: string; still?: boolean } };
 export type Answers = {
-  from: number; start: number; failures: Failure[]; incidents: Incident[]; services: Service[]; causes: Cause[]; dependencies: Dependency[]; dark: Dark[]; seen: number;
+  from: number; to: number; live: boolean; start: number; failures: Failure[]; incidents: Incident[]; services: Service[]; causes: Cause[]; dark: Dark[]; seen: number;
   watch: Watch[]; noPing: Device[]; forecasts: Forecast[]; brief: number; warned: Failure[]; forgotten: Device[]; lost: number; cost: number | null; findings: Finding[]; openNow: Failure[];
 };
 
 /** Down for more than a week without a break: probably switched off for good. It does not count for its service unless the user wants it to. */
 const isParked = (v: Device, now: number) => { const l = v.down[v.down.length - 1]; return !!l && l[1] >= now && now - l[0] > 7 * DAY; };
 
-function services(m: Model, start: number, s: Settings): Service[] {
+function services(m: Model, start: number, to: number, s: Settings): Service[] {
   const { now } = m.d;
   return countBy([...m.devices.values()], (v) => v.group).map(({ key: name, list }) => {
     const o = s.services[name] ?? {}, parked = new Set(list.filter((v) => isParked(v, now)).map((v) => v.id)), skip = new Set(o.skip ?? parked), counted = list.filter((v) => !skip.has(v.id)), target = o.target ?? 99.5, hours = o.hours ?? 'all', rate = o.cost ?? 0;
     const frame = (a: number, b: number): Iv[] => (b <= a ? [] : hours === 'work' ? workHours(a, b) : [[a, b]]);
-    const all = union(counted.flatMap((v) => v.down.map((x) => [...x] as Iv))), win = frame(start, now), down = cross(all, win), window = total(win), lost = total(down), share = window ? 1 - lost / window : 1;
+    const all = union(counted.flatMap((v) => v.down.map((x) => [...x] as Iv))), win = frame(start, to), down = cross(all, win), window = total(win), lost = total(down), share = window ? 1 - lost / window : 1;
     const months: Service['months'] = [], d = new Date(now); d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() - 11);
     for (let i = 0; i < 12; i++) { const a = +d; d.setMonth(d.getMonth() + 1); const w = frame(Math.max(a, m.oldest), Math.min(+d, now)), t = total(w); months.push({ t: a, share: t ? 1 - total(cross(all, w)) / t : null }); }
-    const allowed = window * (1 - target / 100), ids = new Set(counted.flatMap((v) => v.sensors)), all2 = (now - start) * ids.size;
+    const allowed = window * (1 - target / 100), ids = new Set(counted.flatMap((v) => v.sensors)), all2 = Math.max(0, to - start) * ids.size;
     // Nobody can say a service was fine when PRTG did not watch it.
-    const seen = all2 > 0 ? 1 - m.blind.reduce((x, b) => x + (ids.has(b.id) ? Math.max(0, b.end - Math.max(b.t, start)) : 0), 0) / all2 : 0, known = seen >= 0.9;
+    const seen = all2 > 0 ? 1 - m.blind.reduce((x, b) => x + (ids.has(b.id) ? Math.max(0, Math.min(b.end, to) - Math.max(b.t, start)) : 0), 0) / all2 : 0, known = seen >= 0.9;
     return { name, devices: list, counted, parked, down, lost, window, share, target, allowed, ok: known && lost <= allowed, seen, known, cost: rate ? lost / HOUR * rate : null, rate, hours, months };
   }).sort((a, b) => b.lost - a.lost);
 }
@@ -171,37 +172,29 @@ function causes(m: Model, list: Failure[], sv: Service[]): Cause[] {
   }).sort((a, b) => b.outage - a.outage || b.list.length - a.list.length);
 }
 
-// Devices that keep failing together. PRTG can be told about that, and then sends one alarm instead of many.
-function dependencies(m: Model, incs: Incident[]): Dependency[] {
-  const out: Dependency[] = [];
-  for (const { key: group, list } of countBy(incs.filter((x) => x.devs.size > 2 && new Set(x.list.map((f) => f.group)).size === 1), (x) => x.list[0].group)) {
-    const often = [...m.devices.values()].filter((v) => v.group === group && list.filter((x) => x.devs.has(v.id)).length >= Math.max(3, list.length * 0.6));
-    if (often.length < 3) continue;
-    const master = often.find((v) => /router|gateway|firewall|\bgw\b|\bfw\b|fritz/i.test(v.name)) ?? often.find((v) => /switch|core|host|vpn|balancer/i.test(v.name)) ?? null, ids = new Set(often.map((v) => v.id));
-    let saved = 0; for (const x of list) { const mine = x.list.filter((f) => ids.has(f.dev)); saved += Math.max(0, mine.length - (master ? mine.filter((f) => f.dev === master.id).length || 1 : 1)); }
-    out.push({ key: group, group, devices: often, master, times: list.length, saved });
-  }
-  return out.sort((a, b) => b.saved - a.saved);
-}
-
 /** Straight-line forecast that ignores outliers (median of all slopes). Null days: no clear downward trend. */
-export function forecast(points: number[], limit: number): { perDay: number; days: number | null } {
+export function forecast(points: number[], limit: number): { perDay: number; days: number | null; soonest: number | null; latest: number | null; fast: number; slow: number; noise: number } {
   const p = points.slice(-60), slopes: number[] = [];
-  if (p.length < 7) return { perDay: 0, days: null };
+  const none = { days: null, soonest: null, latest: null };
+  if (p.length < 7) return { perDay: 0, ...none, fast: 0, slow: 0, noise: 0 };
   for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) slopes.push((p[j] - p[i]) / (j - i));
+  // 95 % range of the slope (Kendall). It widens with noise and shrinks with more days.
+  slopes.sort((x, y) => x - y); const N = slopes.length, L = p.length, c = 1.96 * Math.sqrt(L * (L - 1) * (2 * L + 5) / 18), fast = slopes[Math.max(0, Math.floor((N - c) / 2))], slow = slopes[Math.min(N - 1, Math.ceil((N + c) / 2))];
   const perDay = median(slopes), base = median(p.map((v, i) => v - perDay * i)), noise = median(p.map((v, i) => Math.abs(v - base - perDay * i))), now = p[p.length - 1];
-  if (perDay >= 0 || -perDay * p.length < Math.max(1, 3 * noise)) return { perDay, days: null };
-  return { perDay, days: now <= limit ? 0 : (now - limit) / -perDay };
+  if (perDay >= 0 || -perDay * p.length < Math.max(1, 3 * noise)) return { perDay, ...none, fast, slow, noise };
+  // Free space also jumps around its own trend, so the typical jump is added on both sides.
+  const reach = (v: number, k: number) => (v <= limit ? 0 : k < 0 ? (v - limit) / -k : null);
+  return { perDay, days: reach(now, perDay), soonest: reach(now - noise, fast), latest: reach(now + noise, slow), fast, slow, noise };
 }
 function forecasts(m: Model): Forecast[] {
   return (m.d.trends ?? []).filter((t) => m.d.sensors[t.id] && t.points.length).map((t) => {
     const s = m.d.sensors[t.id], text = m.failures.filter((f) => f.id === t.id).pop()?.text ?? '', hit = /limit of (\d+(?:[.,]\d+)?) ?%/i.exec(text), limit = hit ? parseFloat(hit[1].replace(',', '.')) : 10, f = forecast(t.points, limit);
-    return { id: t.id, name: s[0], device: s[1], channel: t.channel, points: t.points, now: t.points[t.points.length - 1], limit, ...f };
+    return { id: t.id, name: s[0], device: s[1], channel: t.channel, points: t.points, now: +t.points[t.points.length - 1].toFixed(1), limit, ...f };
   }).sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9) || a.now - b.now);
 }
 
-function darkTimes(m: Model, start: number) {
-  const list = m.blind.filter((b) => b.end > start).map((b) => ({ ...b, t: Math.max(b.t, start) })).sort((a, b) => a.t - b.t), n = Object.keys(m.d.sensors).length;
+function darkTimes(m: Model, start: number, to: number) {
+  const list = m.blind.filter((b) => b.end > start && b.t < to).map((b) => ({ ...b, t: Math.max(b.t, start), end: Math.min(b.end, to) })).sort((a, b) => a.t - b.t), n = Object.keys(m.d.sensors).length;
   const dark: (Dark & { ids: Set<number>; last: number })[] = [], open = new Map<string, typeof dark[0]>();
   for (const b of list) {
     const g = m.d.sensors[b.id][2]; let c = open.get(g);
@@ -209,7 +202,7 @@ function darkTimes(m: Model, start: number) {
     c.last = b.t; c.end = Math.max(c.end, b.end); c.ids.add(b.id);
   }
   for (const c of dark) { const s = [...c.ids].map((id) => m.d.sensors[id]); c.sensors = c.ids.size; c.devices = [...new Set(s.map((x) => x[1]))]; c.groups = [...new Set(s.map((x) => x[2]))]; }
-  const span = (m.d.now - start) * n;
+  const span = (to - start) * n;
   return { dark: dark as Dark[], seen: span > 0 ? 1 - list.reduce((a, b) => a + b.end - b.t, 0) / span : 1 };
 }
 
@@ -236,30 +229,53 @@ export const money = (n: number, currency: string) => new Intl.NumberFormat('en'
 /** Always rounded down, so a missed target never looks like a met one. */
 export const percent = (x: number) => { const p = x * 100, d = p > 90 ? 100 : 10; return (p >= 100 ? '100' : (Math.floor(p * d + 1e-6) / d).toFixed(p > 90 ? 2 : 1)) + '\u00a0%'; };
 
-export function answer(m: Model, days: number, s: Settings): Answers {
-  const { now } = m.d, from = now - days * DAY, start = Math.max(from, m.oldest), failures = m.failures.filter((f) => f.t >= from), incidents = [...new Set(failures.map((f) => f.inc))];
-  const sv = services(m, start, s), cs = causes(m, failures, sv), deps = dependencies(m, incidents), { dark, seen } = darkTimes(m, start), fc = forecasts(m);
+export function answer(m: Model, days: number, s: Settings, range?: Iv | null): Answers {
+  const { now } = m.d, from = range?.[0] ?? now - days * DAY, to = Math.min(now, range?.[1] ?? now), live = to >= now, start = Math.max(from, m.oldest), failures = m.failures.filter((f) => f.t >= from && f.t <= to), incidents = [...new Set(failures.map((f) => f.inc))];
+  const sv = services(m, start, to, s), cs = causes(m, failures, sv), { dark, seen } = darkTimes(m, start, to), fc = forecasts(m);
   const brief = failures.filter((f) => f.end !== null && f.len < 5 * MIN).length, warned = failures.filter((f) => f.warned >= 30 * MIN), openNow = failures.filter((f) => f.end === null).sort((a, b) => a.t - b.t);
   const priced = sv.filter((x) => x.cost !== null), cost = priced.length ? priced.reduce((a, x) => a + x.cost!, 0) : null, lost = sv.reduce((a, x) => a + x.lost, 0);
 
   const F: Finding[] = [], add = (f: Finding) => { F.push(f); };
   const forgotten = [...m.devices.values()].filter((v) => isParked(v, now)), away = new Set(forgotten.map((v) => v.id)), fresh = openNow.filter((f) => !away.has(f.dev));
-  if (fresh.length) add({ key: 'open', tone: 'red', title: fresh.length === 1 ? `${fresh[0].sensor} on ${fresh[0].device} is down` : `${fresh.length} sensors are down right now`, text: fresh.length === 1 ? fresh[0].why.means : `The oldest is ${fresh[0].sensor} on ${fresh[0].device}.`, impact: span(fresh[0].len), unit: 'and counting', go: { view: 'log', still: true } });
-  if (forgotten.length) { const v = forgotten.sort((x, y) => x.down.at(-1)![0] - y.down.at(-1)![0])[0]; add({ key: 'forgotten', tone: 'red', title: forgotten.length === 1 ? `${v.name} looks forgotten` : `${forgotten.length} devices look forgotten`, text: `${v.name} has been down without a break. Repair it, or remove it from PRTG so it stops hiding real problems.`, impact: span(now - v.down.at(-1)![0]), unit: 'down', go: { view: 'gaps' } }); }
+  if (live && fresh.length) add({ key: 'open', tone: 'red', title: fresh.length === 1 ? `${fresh[0].sensor} on ${fresh[0].device} is down` : `${fresh.length} sensors are down right now`, text: fresh.length === 1 ? fresh[0].why.means : `The oldest is ${fresh[0].sensor} on ${fresh[0].device}.`, impact: span(fresh[0].len), unit: 'and counting', go: { view: 'log', still: true } });
+  if (live && forgotten.length) { const v = forgotten.sort((x, y) => x.down.at(-1)![0] - y.down.at(-1)![0])[0]; add({ key: 'forgotten', tone: 'red', title: forgotten.length === 1 ? `${v.name} looks forgotten` : `${forgotten.length} devices look forgotten`, text: `${v.name} has been down without a break. Repair it, or remove it from PRTG so it stops hiding real problems.`, impact: span(now - v.down.at(-1)![0]), unit: 'down', go: { view: 'gaps' } }); }
   const full = fc.find((x) => x.days !== null && x.days < 45 && !fresh.some((f) => f.id === x.id));
-  if (full) add({ key: 'full', tone: 'red', title: `${full.name} on ${full.device} will run low`, text: `It loses ${Math.abs(full.perDay).toFixed(1)} points a day and reaches the ${full.limit} % limit soon.`, impact: full.days! < 1 ? 'now' : `${Math.round(full.days!)} days`, unit: full.days! < 1 ? 'at the limit' : 'left', go: { view: 'forecast' } });
+  if (live && full) add({ key: 'full', tone: 'red', title: `${full.name} on ${full.device} will run low`, text: `It loses ${Math.abs(full.perDay).toFixed(1)} points a day and reaches the ${full.limit} % limit soon.`, impact: full.days! < 1 ? 'now' : `${Math.round(full.days!)} days`, unit: full.days! < 1 ? 'at the limit' : 'left', go: { view: 'forecast' } });
   const missed = sv.filter((x) => x.known && !x.ok);
   if (missed.length) add({ key: 'sla', tone: 'red', title: missed.length === 1 ? `${missed[0].name} missed its target` : `${missed.length} services missed their target`, text: `${missed[0].name} was interrupted for ${span(missed[0].lost)}. A ${missed[0].target} % target allows ${span(missed[0].allowed)}.`, impact: missed[0].cost ? money(missed[0].cost, s.currency) : span(missed[0].lost - missed[0].allowed), unit: missed[0].cost ? 'lost' : 'too much', go: { view: 'services', service: missed[0].name } });
   const top = cs.find((x) => [...x.devs].some((v) => !away.has(v)));
   if (top && top.outage > 0 && lost > 0 && top.incidents.length > 1) add({ key: 'cause', tone: 'red', title: top.title, text: `${plural(top.incidents.length, 'time')} in this period. No other cause interrupts your services longer.`, impact: Math.round(top.outage / Math.max(1, cs.reduce((a, c) => a + c.outage, 0)) * 100) + ' %', unit: 'of lost time', go: { view: 'causes', cause: top.key } });
-  if (seen < 0.99) { const w = dark.slice().sort((a, b) => (b.end - b.t) * b.sensors - (a.end - a.t) * a.sensors)[0]; add({ key: 'dark', tone: 'blue', title: 'PRTG was partly blind', text: w.end >= now ? `It has not seen ${w.devices.length === 1 ? w.devices[0] : w.groups[0]} for ${span(w.end - w.t)}. Whatever fails there is in no report.` : `${plural(dark.length, 'time')} it lost sight of sensors, once for ${span(w.end - w.t)}. Whatever failed then is in no report.`, impact: percent(1 - seen), unit: 'unseen', go: { view: 'gaps' } }); }
-  if (deps[0]) add({ key: 'dep', tone: 'amber', title: `${deps[0].group}: one alarm instead of many`, text: `${deps[0].devices.length} devices failed together ${deps[0].times} times. ${deps[0].master ? `Set ${deps[0].master.name} as their dependency in PRTG.` : 'Set the router or switch they share as their dependency in PRTG.'}`, impact: deps[0].saved.toLocaleString('en'), unit: 'fewer alarms', go: { view: 'gaps' } });
+  if (seen < 0.99) { const w = dark.slice().sort((a, b) => (b.end - b.t) * b.sensors - (a.end - a.t) * a.sensors)[0]; add({ key: 'dark', tone: 'blue', title: 'PRTG was partly blind', text: live && w.end >= now ? `It has not seen ${w.devices.length === 1 ? w.devices[0] : w.groups[0]} for ${span(w.end - w.t)}. Whatever fails there is in no report.` : `${plural(dark.length, 'time')} it lost sight of sensors, once for ${span(w.end - w.t)}. Whatever failed then is in no report.`, impact: percent(1 - seen), unit: 'unseen', go: { view: 'gaps' } }); }
   const timed = cs.filter((c) => c.note && c !== top).sort((a, b) => b.list.length - a.list.length)[0];
   if (timed) add({ key: 'timed', tone: 'amber', title: timed.title, text: timed.note, impact: timed.incidents.length.toLocaleString('en'), unit: 'times', go: { view: 'causes', cause: timed.key } });
   if (warned.length > 2) add({ key: 'warned', tone: 'amber', title: 'Warnings came hours before the failure', text: `Before ${plural(warned.length, 'failure')}, the sensor already showed a warning. A notification for warnings gives you that time.`, impact: span(median(warned.map((f) => f.warned))), unit: 'typical head start', go: { view: 'gaps' } });
-  if (failures.length > 20 && brief / failures.length > 0.25) add({ key: 'noise', tone: 'amber', title: 'Many alarms solved themselves', text: `${brief.toLocaleString('en')} of ${failures.length.toLocaleString('en')} were over within 5 minutes. Let PRTG wait 5 minutes before it notifies you.`, impact: Math.round(brief / failures.length * 100) + ' %', unit: 'noise', go: { view: 'log' } });
-  return { from, start, failures, incidents, services: sv, causes: cs, dependencies: deps, dark, seen, watch: watching(m), noPing: [...m.devices.values()].filter((v) => !v.ping), forecasts: fc, brief, warned, forgotten, lost, cost, findings: F, openNow };
+  if (failures.length > 20 && brief / failures.length > 0.25) add({ key: 'noise', tone: 'amber', title: 'Many alarms solved themselves', text: `${brief.toLocaleString('en')} of ${failures.length.toLocaleString('en')} were over within 5 minutes. Let PRTG wait 5 minutes before it notifies you.`, impact: Math.round(brief / failures.length * 100) + ' %', unit: 'noise', go: { view: 'emails' } });
+  return { from, to, live, start, failures, incidents, services: sv, causes: cs, dark, seen, watch: watching(m), noPing: [...m.devices.values()].filter((v) => !v.ping), forecasts: fc, brief, warned, forgotten, lost, cost, findings: F, openNow };
 }
+
+/* ---------- Shapes in the data ---------- */
+/** Two devices that keep failing within the same two minutes. first: how often a failed before b. */
+export type Link = { a: number; b: number; n: number; first: number };
+export function links(incs: Incident[]): Link[] {
+  const out = new Map<string, Link>(), count = new Map<number, number>();
+  for (const x of incs) {
+    const order = [...new Set(x.list.map((f) => f.dev))]; order.forEach((d) => count.set(d, (count.get(d) ?? 0) + 1));
+    if (order.length > 40) continue;     // everything at once says nothing about two devices
+    for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) {
+      const swap = order[i] > order[j], a = swap ? order[j] : order[i], b = swap ? order[i] : order[j], k = a + '|' + b, l = out.get(k) ?? { a, b, n: 0, first: 0 };
+      l.n++; if (!swap) l.first++; out.set(k, l);
+    }
+  }
+  return [...out.values()].filter((l) => l.n > 1 && l.n / Math.min(count.get(l.a)!, count.get(l.b)!) >= 0.25).sort((x, y) => y.n - x.n).slice(0, 300);
+}
+/** How many failures start in each hour of the week. Monday is row 0. */
+export function rhythm(list: Failure[]): number[][] {
+  const g = Array.from({ length: 7 }, () => new Array(24).fill(0) as number[]);
+  for (const f of list) { const d = new Date(f.t); g[(d.getDay() + 6) % 7][d.getHours()]++; }
+  return g;
+}
+/** Share of failures that lasted longer than ms. */
+export const lasting = (sorted: number[], ms: number) => { let lo = 0, hi = sorted.length; while (lo < hi) { const i = (lo + hi) >> 1; sorted[i] <= ms ? (lo = i + 1) : (hi = i); } return sorted.length ? 1 - lo / sorted.length : 0; };
 
 /** The one sentence at the top of the page. */
 export function headline(a: Answers): string {

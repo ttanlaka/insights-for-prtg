@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronDown, Download, ExternalLink, Printer, Search } from 'lucide-react';
+import { ChevronDown, Download, ExternalLink, Play, Printer, Search } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { countBy, DAY, headline, median, MIN, money, percent, plural, span, type Cause, type Failure, type Forecast, type Service, type ServiceSetting } from './analysis.ts';
 import { Pareto } from './charts.tsx';
 import { Device } from './devices.tsx';
 import { saveFile } from './data.ts';
+import { WhyRoot } from './network.tsx';
 import { words } from './noise.ts';
 import { REASONS } from './reasons.ts';
 import { Button, date, Drawer, Empty, full, Head, hover, month, Pills, Section, short, Ticks, useApp, useWidth, when } from './ui.tsx';
@@ -46,15 +47,16 @@ function CauseArt({ c }: { c: Cause }) {
   return <span className="flex w-[74px] flex-none flex-wrap content-center items-center gap-1 text-soft">{names.map((n, i) => <Device key={i} name={n} size={names.length === 1 ? 32 : 22} />)}</span>;
 }
 function CauseDetail({ c }: { c: Cause }) {
-  const { a, m, go, settings } = useApp(), x = c.incidents.slice().sort((p, q) => q.list.length - p.list.length || q.t - p.t)[0], first = countBy(c.incidents, (i) => i.list[0].device)[0], names = [...c.devs].map((v) => m.devices.get(v)!.name);
+  const { a, m, go, settings } = useApp(), x = c.incidents.slice().sort((p, q) => q.list.length - p.list.length || q.t - p.t)[0], names = [...c.devs].map((v) => m.devices.get(v)!.name);
   return (
     <>
       <h2 className="wide pr-10 text-2xl leading-tight">{c.title}</h2>
       <p className="mt-3">{c.means}</p>
       <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-3">{([[plural(c.incidents.length, 'time'), 'in this period'], [c.outage ? span(c.outage) : 'none', 'lost service time'], ...(c.cost ? [[money(c.cost, settings.currency), 'cost']] : []), [span(median(c.incidents.map((i) => i.end - i.t))), 'typical length']] as [string, string][]).map(([v, l]) => <div key={l} className="flex flex-col-reverse"><dt className="text-sm text-soft">{l}</dt><dd className="num text-xl">{v}</dd></div>)}</dl>
       {c.note && <p className="mt-5 rounded-lg bg-raised px-4 py-3">{c.note}</p>}
+      <H3>Probable root cause, and why</H3><WhyRoot c={c} />
+      {c.devs.size > 1 && <Button className="mt-4" onClick={() => go({ view: 'map', incident: x.t })}><Play size={15} fill="currentColor" />Replay it on the map</Button>}
       <H3>What to check</H3><Steps items={c.checks} />
-      {c.devs.size > 2 && first.list.length / c.incidents.length > 0.5 && <p className="mt-3">{first.key} was the first to fail in {first.list.length} of {plural(c.incidents.length, 'case')}. Start there.</p>}
       <H3>When it happened</H3>
       <Ticks from={a.from} to={a.to} height={30} items={c.incidents.map((i) => ({ t: i.t, end: i.end, text: `${when(i.t)}\n${i.open ? 'still down' : span(i.end - i.t)}` }))} />
       <div className="mt-1 flex justify-between text-sm text-soft"><span>{short(a.from)}</span><span>{a.live ? 'today' : short(a.to)}</span></div>
@@ -87,7 +89,7 @@ function ServiceRow({ s, open, lit, toggle, change }: { s: Service; open: boolea
   const { settings } = useApp(), used = s.allowed ? s.lost / s.allowed : s.lost ? 9 : 0, scale = Math.max(1, used), counted = new Set(s.counted.map((v) => v.id)), out = s.devices.filter((v) => !counted.has(v.id));
   return (
     <li className={`border-b border-line py-5 ${lit ? 'bg-surface' : ''}`}>
-      <div className="grid grid-cols-[minmax(150px,1.2fr)_150px_minmax(200px,1.6fr)_minmax(190px,1.4fr)_auto] items-center gap-x-8 gap-y-4 max-lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(150px,1.2fr)_150px_minmax(200px,1.6fr)_minmax(190px,1.4fr)_auto] items-center gap-x-8 gap-y-4 max-xl:grid-cols-2">
         <div><h2 className="wide text-lg leading-tight">{s.name}</h2><p className="text-soft">{plural(s.counted.length, 'device')}{s.hours === 'work' && ', working hours'}</p><p className="mt-1.5 flex flex-wrap gap-1.5 text-soft">{s.counted.slice(0, 12).map((v) => <span key={v.id} {...hover(v.name)}><Device name={v.name} size={17} /></span>)}</p>{out.length > 0 && <p className="text-sm text-dark">{out.length === 1 ? out[0].name : `${out.length} devices`} left out</p>}</div>
         <div><p className={`num text-[28px] leading-tight ${!s.known ? 'text-dark' : s.ok ? 'text-up' : 'text-down'}`}>{s.known ? percent(s.share) : 'Unknown'}</p><p className="text-sm text-soft">{s.known ? `target ${s.target} %` : s.counted.length ? `PRTG saw it ${percent(s.seen)} of the time` : 'all its devices are left out'}</p></div>
         <div>
@@ -210,7 +212,7 @@ export function FailureDetail({ f }: { f: Failure }) {
       <p className="text-soft">{full(f.t)}, {f.group}</p><Quote>{f.text || 'PRTG recorded no message'}</Quote>
       <H3>{f.why.label}</H3><p>{f.why.means}</p><H3>What to check</H3><Steps items={f.why.checks} />
       {f.warned >= 30 * MIN && <p className="mt-5 rounded-lg bg-raised px-4 py-3">The sensor already showed a warning {span(f.warned)} earlier.</p>}
-      {fix && <p className="mt-5 rounded-lg bg-raised px-4 py-3">You did not need the email for this one. <button type="button" className="text-left underline underline-offset-4" onClick={() => go({ view: 'emails', fix: fix.key })}>{words(mail, fix).title}</button></p>}
+      {fix && <p className="mt-5 rounded-lg bg-raised px-4 py-3">You probably did not need an email for this one. <button type="button" className="text-left underline underline-offset-4" onClick={() => go({ view: 'emails', fix: fix.key })}>{words(mail, fix).title}</button></p>}
       <H3>This sensor in the period</H3><Ticks from={a.from} to={a.to} height={28} items={hist.map((x) => ({ t: x.t, end: x.t + x.len, on: x === f, text: `${when(x.t)}\n${x.end === null ? 'still down' : span(x.len)}` }))} />
       <p className="mt-2 text-soft">{hist.length > 1 ? `${plural(hist.length, 'failure')}, usually for ${span(median(hist.map((x) => x.len)))}.` : 'Its only failure in this period.'}</p>
       <H3>Failed at the same time</H3>{same.length ? <Spread list={f.inc.list} from={f.inc.t} to={f.inc.end} /> : <p className="text-soft">Nothing else. The problem is probably only here.</p>}
@@ -227,7 +229,7 @@ export function Report() {
     <>
       <div className="noprint mb-6 flex flex-wrap items-center justify-between gap-4"><p className="text-soft">One page for your manager or your customer. It uses the period you selected.</p><Button strong onClick={() => print()}><Printer size={17} />Print or save as PDF</Button></div>
       <article className="sheet mx-auto max-w-[860px] rounded-xl px-14 py-12 shadow-2xl max-sm:px-6">
-        <p className="faint">IT service report, {date(a.start)} to {date(a.to)}{m.d.sample && '. Sample data, all made up'}</p>
+        <p className="faint">IT service report, {date(a.start)} to {date(a.to)}{m.d.sample && '. Demo environment · Simulated data'}</p>
         <h1 className="wide mt-2 text-[34px] leading-[1.1]">{!known.length ? 'Not enough data to judge the services' : hit === known.length && !dim ? 'All services met their target' : `${hit} of ${known.length} services met their target`}</h1>
         <p className="mt-4 text-base">Services were interrupted for {span(a.lost)} in total{a.cost !== null && <>, which cost about <b>{money(a.cost, settings.currency)}</b></>}. {headline(a)}.{dim > 0 && ` ${plural(dim, 'service')} could not be judged, because PRTG did not watch ${dim === 1 ? 'it' : 'them'} enough.`}</p>
         <H>Services</H>

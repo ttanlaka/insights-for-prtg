@@ -18,8 +18,8 @@ export function Wall() {
   if (!all.length) return null;
   const shown = all.sort((a, b) => RANK[now.get(a.id)!.state] - RANK[now.get(b.id)!.state]).slice(0, 160), groups = countBy(shown, (v) => v.group);
   return (
-    <section className="mt-14">
-      <div className="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-1"><h2 className="wide text-xl">Your devices {m.d.sample ? 'right now' : 'at the last reading'}</h2><p className="flex flex-wrap gap-x-5 text-soft">{(['down', 'warn', 'dark', 'up'] as State[]).map((s) => { const c = n.find((x) => x.key === s)?.list.length; return c ? <span key={s}><i className={`led led-${s} mr-2 inline-block`} />{c} {WORDS[s]}</span> : null; })}</p></div>
+    <section className="h-full rounded-xl border border-line bg-surface p-5">
+      <div className="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-1"><h2 className="font-semibold">Your devices {m.d.sample ? 'right now' : 'at the last reading'}</h2><p className="flex flex-wrap gap-x-5 text-soft">{(['down', 'warn', 'dark', 'up'] as State[]).map((s) => { const c = n.find((x) => x.key === s)?.list.length; return c ? <span key={s}><i className={`led led-${s} mr-2 inline-block`} />{c} {WORDS[s]}</span> : null; })}</p></div>
       <div className="flex flex-wrap gap-x-9 gap-y-6">{groups.map((g) => (
         <div key={g.key} className="min-w-0"><h3 className="mb-2 text-sm font-semibold text-soft">{g.key}</h3>
           <div className="flex flex-wrap gap-2">{g.list.map((v) => { const x = now.get(v.id)!; return (

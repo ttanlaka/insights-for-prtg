@@ -1,6 +1,6 @@
 # Insights for PRTG
 
-PRTG tells you what is down. This app tells you what it costs, which few causes are behind most alarms, which alarm emails you did not need, and which disk fills up next.
+PRTG tells you what is down. This app tells you what it costs, which few causes are behind most alarms, which alarm emails you could probably avoid, and which disk fills up next.
 
 **[Try the live demo](https://ttanlaka.github.io/insights/)** in your browser. All its data is made up.
 
@@ -17,10 +17,11 @@ In PRTG you create the key under Setup, Account Settings, API Keys. **Put an ico
 
 ## What you see
 
-- **Home.** One widget for each question: what is down, are the services on target, how many emails were not needed, which disk fills up next, and what to do first. Below it, every device with its picture and its state.
+- **Home.** One widget for each question: what is down, are the services on target, how many emails could probably be avoided, which disk fills up next, and what to do first. Small trend lines and a comparison with the time before show if it gets better or worse. Below it, every device with its picture and its state. Click **Arrange widgets** to move or hide widgets.
 - **Timeline.** Every failure of the period on one page, one row per device. Drag across it to zoom in, or play the period like a film. It also shows which devices keep failing together, when failures start and how long they last.
-- **Causes.** Hundreds of alarms become a short list of causes. When a router takes 25 sensors down, that is one cause.
-- **Alarm emails.** Every email is an envelope, and every fix has a switch. You see how many emails would be left if some devices depended on their router, if Ping spoke for the whole device, or if PRTG waited longer. Each fix comes with its proof and the steps in PRTG.
+- **Network map.** Which device depends on which, worked out from what failed together. Correct it with a click. Pick a failure and watch how it spread, step by step.
+- **Causes.** Hundreds of alarms become a short list of causes. When a router takes 25 sensors down, that is one cause. The app names the probable root and lists the reasons for and against it.
+- **Alarm emails.** Every email is an envelope, and every fix has a switch. You see how many emails would be left if some devices depended on their router, if Ping spoke for the whole device, or if PRTG waited longer. All numbers are estimates. Each fix comes with its proof, a comparison of before and after, and the steps in PRTG.
 - **Services.** Enter what an hour of downtime costs and which uptime you promised. You see the money lost and who missed the target.
 - **Full disks.** Which disks reach their limit, in about how many days, and how sure that is.
 - **Blind spots.** Times when PRTG saw nothing, forgotten devices, long pauses, and warnings that came hours before a failure.
@@ -28,6 +29,8 @@ In PRTG you create the key under Setup, Account Settings, API Keys. **Put an ico
 - **Report.** One report for your manager or customer, ready to print or save as PDF.
 
 The strip at the top shows the whole year. Move or resize the window on it, and every screen follows. Ctrl+K finds any device, cause or service. There are light and dark colours.
+
+![Network map with sample data](docs/map.png)
 
 ![Alarm emails with sample data](docs/emails.png)
 
@@ -56,12 +59,13 @@ Records that PRTG has already deleted do not come back.
 - Failures that start within two minutes of each other count as one event.
 - Devices that have been down for more than a week without a break are left out of the service numbers and listed under Blind spots.
 - When PRTG watched a service for less than 90 % of the time, the app shows **Unknown** instead of a result.
-- The app cannot see your notification settings, so it counts one **email** for every time a sensor was down longer than the waiting time you choose. An email counts as not needed only if the device it would depend on was down at the same moment and sent its own email.
+- The app cannot see your notification settings, so it counts one **email** for every time a sensor was down longer than the waiting time you choose. An email counts as avoidable only if the device it would depend on was down at the same moment and sent its own email.
 - The cost is the interrupted time multiplied by the hourly cost you enter. It is an estimate.
 
 ## Limits
 
 - Early version, tested with sample data, a simulated PRTG server and the log of one small real PRTG server. Dependencies between devices have only been tested with sample data. Try a suggestion on one device first.
+- PRTG does not tell the app which cables exist. The network map is a suggestion until you confirm it.
 - The device pictures are guessed from the device names.
 - The forecast continues the trend of the last 60 days. It cannot know about a sudden change.
 - It uses the PRTG API v1.

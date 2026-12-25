@@ -1,14 +1,14 @@
 // Finds unnecessary alarm emails and replays the history with fixes switched on or off.
 // It works on the failures from build(), so this screen and all others count the same things. All times in here are in seconds.
-import { plural, type Finding, type Model } from './analysis.ts';
+import { plural, type Finding, type Model, type Parents } from './analysis.ts';
 
-export type Options = { delay?: number; times?: number; first?: number[]; off?: string[] };
+export type Options = { delay?: number; times?: number; first?: number[]; off?: string[]; parents?: Parents };
 export type Alarm = { key: string; id: number; dev: number; start: number; end: number; by: string };
 export type Rule = { key: string; kind: 'dep' | 'own' | 'flap'; saves: number; parts: { name: string; n: number }[]; master?: number; members?: number[]; together?: number; of?: number; unsure?: boolean };
 export type Result = { alarms: Alarm[]; before: number; after: number; rules: Rule[]; tooShort: number; noPing: number; from: number; to: number; delay: number; devices: Map<number, string>; sensors: Map<number, { name: string; dev: number }>; ping: Map<number, number> };
 
 export const FLAP = { count: 5, hours: 24, wait: 300 }, TOGETHER = 300, SHARE = 0.8, RECOVERY = 300;
-const NETWORK = /(router|switch|firewall|gateway|load.?balancer|netscaler|core|vpn|\blb\b|\bsw\b|\bfw\b|\bgw\b)/i;
+export const NETWORK = /(router|switch|firewall|gateway|load.?balancer|netscaler|core|vpn|\blb\b|\bsw\b|\bfw\b|\bgw\b)/i;
 
 /** Would PRTG have kept quiet about this alarm, because its master was down as well? */
 function covered(a: Alarm, masters: Alarm[] | undefined, delay: number) {
@@ -37,15 +37,17 @@ export function analyse(m: Model, from: number, to: number, o: Options = {}): Re
 
   // Who is more likely the cause? Chosen by the user, then network equipment, then the one with most followers.
   const rank = (x: number) => (first.has(x) ? 1e9 : 0) + (NETWORK.test(devices.get(x)!) ? 1e6 : 0) + 100 * (follows.get(x)?.size ?? 0) + 1 / (1 + x);
-  const master = new Map<number, number>(), unsure = new Set<number>();
+  const master = new Map<number, number>(), unsure = new Set<number>(), told = o.parents ?? {}, circle = (b: number, a: number) => { let p: number | undefined = a; while (p !== undefined && p !== b) p = master.get(p); return p === b; };
+  for (const b in told) if (told[b] && devices.has(+b) && devices.has(told[b]) && !circle(+b, told[b])) master.set(+b, told[b]);
   for (const b of count.keys()) {
+    if (told[b] !== undefined) continue;
     let best: { a: number; hits: number; rank: number; both: boolean } | null = null;
     follows.forEach((f, a) => {
       const hits = f.get(b); if (hits === undefined) return; const both = !!follows.get(b)?.has(a), r = rank(a); if (both && r < rank(b)) return;
       if (!best || hits > best.hits || (hits === best.hits && r > best.rank)) best = { a, hits, rank: r, both };
     });
     const x = best as { a: number; rank: number; both: boolean } | null; if (!x) continue;
-    let p: number | undefined = x.a; while (p !== undefined && p !== b) p = master.get(p); if (p === b) continue;   // never a circle
+    if (circle(b, x.a)) continue;
     master.set(b, x.a); if (x.both && x.rank < 1e6) unsure.add(b);
   }
 
@@ -57,7 +59,7 @@ export function analyse(m: Model, from: number, to: number, o: Options = {}): Re
     const device = (a: Alarm) => devices.get(a.dev)!;
     groups.forEach((members, a) => {
       const key = 'dep' + a; if (skip.has(key)) return; const set = new Set(members), t = take(key, (x) => set.has(x.dev) && covered(x, of.get(ping.get(a)!), delay), device);
-      if (t.saves) rules.push({ key, kind: 'dep', ...t, master: a, members: members.slice().sort((x, y) => devices.get(x)!.localeCompare(devices.get(y)!)), together: Math.min(...members.map((x) => follows.get(a)!.get(x)!)), of: count.get(a)!, unsure: members.some((x) => unsure.has(x)) });
+      if (t.saves) rules.push({ key, kind: 'dep', ...t, master: a, members: members.slice().sort((x, y) => devices.get(x)!.localeCompare(devices.get(y)!)), together: Math.min(...members.map((x) => follows.get(a)?.get(x) ?? 0)), of: count.get(a) ?? 0, unsure: members.some((x) => unsure.has(x)) });
     });
     if (!skip.has('own')) { const t = take('own', (x) => { const p = ping.get(x.dev); return p !== undefined && p !== x.id && covered(x, of.get(p), delay); }, device); if (t.saves) rules.push({ key: 'own', kind: 'own', ...t }); }
     if (!skip.has('flap') && delay < FLAP.wait) {
@@ -85,9 +87,9 @@ export const length = (s: number) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ?
 export const names = (l: string[], max = 4) => (l.length <= max ? l.slice(0, -1).join(', ') + (l.length > 1 ? ' and ' : '') + l.at(-1) : `${l.slice(0, max).join(', ')} and ${l.length - max} more`);
 export function words(r: Result, x: Rule): { title: string; why: string; steps: string[]; note: string } {
   if (x.kind === 'dep') {
-    const m = r.devices.get(x.master!)!, l = x.members!.map((d) => r.devices.get(d)!), one = l.length === 1;
+    const m = r.devices.get(x.master!)!, l = x.members!.map((d) => r.devices.get(d)!), one = l.length === 1, often = ` failed with it ${x.together! >= x.of! ? 'every time' : `at least ${plural(x.together!, 'time')}`}.`;
     return {
-      title: `Let ${names(l)} depend on ${m}`, why: `${m} failed ${plural(x.of!, 'time')}. ${one ? 'This device' : 'Each of these devices'} failed with it ${x.together! >= x.of! ? 'every time' : `at least ${plural(x.together!, 'time')}`}.`,
+      title: `Let ${names(l)} depend on ${m}`, why: `${m} failed ${plural(x.of!, 'time')}. ${!x.together ? `You set on the map that ${one ? 'this device depends' : 'these devices depend'} on it.` : one ? 'This device' + often : 'Each of these devices' + often}`,
       steps: [`Open the settings of ${one ? l[0] : 'each device'} in PRTG.`, 'Go to Schedules, Dependencies, and Maintenance Window and turn off inheritance.', 'Choose Select a sensor.', `Pick the sensor ${r.sensors.get(r.ping.get(x.master!)!)!.name} on ${m}.`],
       note: x.unsure ? 'They always fail together, so the history cannot show which one is the cause.' : '',
     };
@@ -99,5 +101,5 @@ export function words(r: Result, x: Rule): { title: string; why: string; steps: 
 /** The line for the to-do list on the first page. */
 export function mailFinding(r: Result, off: string[]): Finding | null {
   const less = r.before - r.after, top = r.rules.find((x) => !off.includes(x.key));
-  return r.before < 10 || less / r.before < 0.2 || !top ? null : { key: 'mail', tone: 'amber', title: `${Math.round(less / r.before * 100)}\u00a0% of your alarm emails were not needed`, text: `The best first fix: ${words(r, top).title}.`, impact: less.toLocaleString('en'), unit: 'fewer emails', go: { view: 'emails' } };
+  return r.before < 10 || less / r.before < 0.2 || !top ? null : { key: 'mail', tone: 'amber', title: `Estimated potential to reduce alarm emails by ${Math.round(less / r.before * 100)}\u00a0%`, text: `This is an estimate. The best first fix: ${words(r, top).title}.`, impact: less.toLocaleString('en'), unit: 'fewer, estimated', go: { view: 'emails' } };
 }

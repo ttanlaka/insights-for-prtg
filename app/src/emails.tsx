@@ -1,4 +1,4 @@
-// Which alarm emails were not needed, and which settings in PRTG would stop them.
+// Which alarm emails could probably be avoided, and which settings in PRTG would stop them.
 import { ChevronRight, ClipboardList, Play, Square } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { plural, type MailChoice } from './analysis.ts';
@@ -66,12 +66,31 @@ function Piles({ r, theme, clock, toggle, off, open }: { r: Result; theme: Theme
   );
 }
 
+/** The setting and its effect, before and after. */
+function Compare({ r, x, on }: { r: Result; x: Rule; on: boolean }) {
+  const with_ = on ? r.after : r.after - x.saves, without = with_ + x.saves, ping = x.kind === 'dep' ? `${r.sensors.get(r.ping.get(x.master!)!)!.name} on ${r.devices.get(x.master!)}` : '';
+  // The busiest ten minutes: how many emails this one fix stops at once.
+  const l = r.alarms.filter((a) => a.by === x.key).map((a) => a.start); let most = 0; for (let i = 0, j = 0; i < l.length; i++) { while (l[i] - l[j] > 600) j++; most = Math.max(most, i - j + 1); }
+  const rows: [string, string, string][] = [
+    x.kind === 'dep' ? ['Dependency', 'Parent object', ping] : x.kind === 'own' ? ['Ping sensor', 'A normal sensor', 'Master sensor for parent'] : ['Waiting time', wait(r.delay), '5 minutes'],
+    ['Emails in this period', without.toLocaleString('en'), with_.toLocaleString('en')],
+    ...(on && most > 1 && x.kind !== 'flap' ? [['Emails in the worst 10 minutes', `${most + 1} or more`, '1 or more'] as [string, string, string]] : []),
+    ['You hear about a real failure', `after ${wait(r.delay)}`, x.kind === 'flap' ? 'after 5 minutes on these sensors' : 'no change, from the master sensor'],
+  ];
+  return (
+    <div className="mt-6 overflow-x-auto"><table className="w-full text-left"><thead className="text-sm text-soft"><tr className="border-b border-line"><th className="py-1.5 pr-4 font-medium"><span className="sr-only">Setting</span></th><th className="py-1.5 pr-4 font-medium">Before</th><th className="py-1.5 font-medium">After</th></tr></thead>
+      <tbody>{rows.map(([t, a, b]) => <tr key={t} className="border-b border-line align-baseline"><th scope="row" className="py-2.5 pr-4 font-normal text-soft">{t}</th><td className="py-2.5 pr-4">{a}</td><td className="py-2.5 font-semibold">{b}</td></tr>)}</tbody></table>
+      <p className="mt-2 text-sm text-soft">"Before" is the PRTG default. The app cannot read your current setting.</p></div>
+  );
+}
+
 function Detail({ r, x, on, toggle, swap }: { r: Result; x: Rule; on: boolean; toggle: () => void; swap: (dev: number) => void }) {
   const t = words(r, x), H = ({ children }: { children: ReactNode }) => <h3 className="wide mt-7 mb-2 text-base">{children}</h3>;
   return (
     <>
       <h2 className="wide pr-10 text-2xl leading-tight">{t.title}</h2><div className="mt-5"><Chain r={r} x={x} big /></div><p className="mt-4">{t.why}</p>
-      <p className="mt-5 flex items-center gap-3.5"><Switch on={on} label={t.title} onChange={toggle} /><span><b className="num text-xl">{plural(x.saves, 'email')}</b> {on ? 'stopped' : 'would be stopped'}</span></p>
+      <p className="mt-5 flex items-center gap-3.5"><Switch on={on} label={t.title} onChange={toggle} /><span><b className="num text-xl">{plural(x.saves, 'email')}</b> {on ? 'stopped' : 'would be stopped'}, estimated</span></p>
+      <Compare r={r} x={x} on={on} />
       {t.note && <p className="mt-5 rounded-lg bg-raised px-4 py-3">{t.note}</p>}
       {x.unsure && <div className="mt-4"><p className="mb-2">Which one do the others need to work?</p><div className="flex flex-wrap gap-2"><span className="rounded-full bg-ink px-3.5 py-1.5 font-medium text-bg">{r.devices.get(x.master!)}</span>{x.members!.slice(0, 6).map((d) => <button key={d} type="button" onClick={() => swap(d)} className="rounded-full bg-raised px-3.5 py-1.5 font-medium hover:bg-line">{r.devices.get(d)}</button>)}</div></div>}
       {x.kind === 'dep' ? <><H>The proof</H><p className="mb-4 text-soft">Each column is one failure of {r.devices.get(x.master!)}. A filled box means the device failed within 5 minutes of it.</p><Proof r={r} rule={x} /></>
@@ -86,14 +105,14 @@ const todo = (r: Result, rules: Rule[]) => [`PRTG alarm emails: ${r.before} in $
 
 export function Emails() {
   const { m, a, mail: r, nav, go, settings, setSettings, theme } = useApp(), c = settings.mail ?? {}, off = c.off ?? [], [copied, setCopied] = useState(false), slow = useDeferredValue(c);
-  const curve = useMemo(() => { const l = WAITS.map((delay) => analyse(m, a.from, a.to, { ...slow, delay })); return { before: l.map((x) => x.before), after: l.map((x) => x.after) }; }, [m, a.from, a.to, slow]);
+  const curve = useMemo(() => { const l = WAITS.map((delay) => analyse(m, a.from, a.to, { ...slow, delay, parents: settings.parents })); return { before: l.map((x) => x.before), after: l.map((x) => x.after) }; }, [m, a.from, a.to, slow, settings.parents]);
   const [clock, replay] = useReplay(r), on = r.rules.filter((x) => !off.includes(x.key)), x = r.rules.find((y) => y.key === nav.fix), open = (fix?: string) => go({ view: 'emails', fix });
   const change = (p: MailChoice) => { if (clock !== null) replay(); setSettings({ ...settings, mail: { ...c, ...p } }); }, toggle = (k: string) => change({ off: off.includes(k) ? off.filter((y) => y !== k) : [...off, k] });
   const copy = async () => { try { await navigator.clipboard.writeText(todo(r, on)); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { saveFile('prtg-email-fixes.txt', 'text/plain', todo(r, on)); } };
   return (
     <>
-        <h1 className="wide max-w-[20ch] text-[clamp(34px,3.7vw,62px)] leading-[0.98]">{!r.before ? 'No alarm emails in this period' : <><Num value={r.before} show={(n) => Math.round(n).toLocaleString('en')} /> alarm {r.before === 1 ? 'email' : 'emails'} {r.after < r.before ? <>could have been <span className="text-down"><Num value={r.after} show={(n) => Math.round(n).toLocaleString('en')} /></span></> : on.length || !r.rules.length ? 'and no obvious noise' : 'with every fix switched off'}</>}</h1>
-        <p className="mt-3 text-base text-soft">Every envelope is one email. Switch a fix off and its emails come back.</p>
+        <h1 className="wide max-w-[20ch] text-[clamp(28px,2.5vw,42px)] leading-[1.06]">{!r.before ? 'No alarm emails in this period' : <>About <Num value={r.before} show={(n) => Math.round(n).toLocaleString('en')} /> alarm {r.before === 1 ? 'email' : 'emails'} {r.after < r.before ? <>could have been <span className="text-down"><Num value={r.after} show={(n) => Math.round(n).toLocaleString('en')} /></span></> : on.length || !r.rules.length ? 'and no obvious noise' : 'with every fix switched off'}</>}</h1>
+        <p className="mt-3 max-w-[75ch] text-base text-soft">An estimate: the app counts one email for every failure longer than your waiting time. It cannot see your real notification settings. Switch a fix off and its emails come back.</p>
         <div className="mt-6 mb-10 flex flex-wrap items-center gap-x-6 gap-y-3">
           <button type="button" onClick={replay} disabled={!r.before} className="inline-flex items-center gap-2 rounded-full bg-ink py-1.5 pr-4 pl-3.5 font-medium text-bg hover:opacity-85">{clock !== null ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}{clock !== null ? 'Stop' : 'Replay the period'}</button>
           {clock !== null ? <span className="num text-lg">{date(clock * 1000)}</span> : on.length > 0 && <Button className="py-1.5!" onClick={copy}><ClipboardList size={16} />{copied ? 'Copied' : 'Copy as to-do list'}</Button>}

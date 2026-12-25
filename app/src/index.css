@@ -12,8 +12,8 @@
   --color-edge: #4a515c;
   --color-pop: #16181d;
   --color-ink: #f3f4f6;
-  --color-soft: #a3aab5;
-  --color-mute: #69717e;
+  --color-soft: #bec5cf;
+  --color-mute: #747c89;
   --color-down: #ff5a45;
   --color-warn: #f2b134;
   --color-up: #45c486;
@@ -27,7 +27,7 @@
   --color-edge: #a4acb9;
   --color-pop: #ffffff;
   --color-ink: #0e1116;
-  --color-soft: #555d69;
+  --color-soft: #434b57;
   --color-mute: #9aa2ae;
   --color-down: #d62f1b;
   --color-warn: #a86500;
@@ -48,6 +48,9 @@
 @utility wide { font-stretch: 100%; font-weight: 620; letter-spacing: -0.026em; }
 @utility num { font-stretch: 92%; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
 @utility field { background: var(--color-bg); border: 1px solid var(--color-edge); border-radius: 7px; padding: 8px 11px; }
+
+/* The small menu: icons only */
+@media (min-width: 1024px) { .slim .lab { display: none; } .slim button, .slim a { justify-content: center; } }
 
 /* Device tiles with a status light */
 .led { width: 7px; height: 7px; border-radius: 50%; background: var(--led); }
@@ -82,6 +85,15 @@
 .beat { fill: none; stroke: var(--color-down); pointer-events: none; animation: beat 2.2s ease-out infinite; }
 @keyframes beat { from { stroke-opacity: 1; transform: scale(1); } to { stroke-opacity: 0; transform: scale(1.7); } }
 @media (prefers-reduced-motion: reduce) { .beat { animation: none; } }
+
+/* The network map */
+.wire { fill: none; stroke: var(--color-edge); stroke-width: 1; }
+.wire-in { stroke-opacity: .55; } .wire-set { stroke: var(--color-ink); stroke-width: 2; } .wire-seen { stroke: var(--color-soft); stroke-width: 1.6; stroke-dasharray: 4 4; }
+.wire.hot { stroke: var(--color-down); stroke-width: 2.2; stroke-dasharray: 7 6; animation: flow .7s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -13; } }
+.knot { cursor: pointer; outline: none; } .knot use { transition: color .25s; } .knot .back { fill: transparent; } .knot:hover .back, .knot.on .back { fill: var(--color-raised); } .knot:focus-visible .back, .knot:focus-visible rect { stroke: var(--color-ink); stroke-width: 2; }
+.knot .ping { fill: none; stroke: var(--color-down); transform-box: fill-box; transform-origin: center; animation: beat 1.6s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .wire.hot, .knot .ping { animation: none; } }
 
 /* The report is a white page, on screen and on paper. */
 .sheet { background: #fff; color: #14201f; }

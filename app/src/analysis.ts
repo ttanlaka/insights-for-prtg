@@ -14,7 +14,9 @@ export type Data = {
 export type ServiceSetting = { cost?: number; target?: number; hours?: 'all' | 'work'; skip?: number[] };
 /** delay: how many seconds PRTG waits. off: fixes that are switched off. first: devices the user named as the cause. */
 export type MailChoice = { delay?: number; off?: string[]; first?: number[] };
-export type Settings = { currency: string; services: Record<string, ServiceSetting>; mail?: MailChoice };
+export type Settings = { currency: string; services: Record<string, ServiceSetting>; mail?: MailChoice; parents?: Parents };
+/** What a device depends on, chosen by the user. 0: nothing. */
+export type Parents = Record<number, number>;
 
 export type Failure = { id: number; t: number; end: number | null; len: number; text: string; sensor: string; device: string; group: string; dev: number; why: Reason; pattern: string; warned: number; inc: Incident };
 export type Incident = { t: number; end: number; open: boolean; list: Failure[]; devs: Set<number>; title: string };

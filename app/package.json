@@ -1,12 +1,12 @@
 {
   "name": "insights-for-prtg",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test test/analysis.test.ts test/noise.test.ts"
+    "test": "node --test test/analysis.test.ts test/noise.test.ts test/network.test.ts test/trend.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^6.0.0",

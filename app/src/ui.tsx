@@ -4,8 +4,8 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import type { Answers, Failure, Iv, Model, Settings } from './analysis.ts';
 import type { Result } from './noise.ts';
 
-export type View = 'overview' | 'timeline' | 'causes' | 'emails' | 'services' | 'forecast' | 'gaps' | 'log' | 'report';
-export type Nav = { view: View; cause?: string; fix?: string; service?: string; dev?: number; still?: boolean; why?: string; q?: string; failure?: Failure };
+export type View = 'overview' | 'timeline' | 'map' | 'causes' | 'emails' | 'services' | 'forecast' | 'gaps' | 'log' | 'report';
+export type Nav = { view: View; cause?: string; fix?: string; incident?: number; service?: string; dev?: number; still?: boolean; why?: string; q?: string; failure?: Failure };
 export type Theme = 'dark' | 'light';
 export type Ctx = { m: Model; a: Answers; mail: Result; days: number; range: Iv | null; setRange: (r: Iv | null) => void; theme: Theme; settings: Settings; setSettings: (s: Settings) => void; nav: Nav; go: (n: Nav) => void; trendStep: [number, number] | null };
 export const AppContext = createContext<Ctx>(null!);
@@ -56,7 +56,7 @@ export const Button = ({ children, strong, ...p }: React.ButtonHTMLAttributes<HT
   <button type="button" {...p} className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 font-medium transition-colors ${strong ? 'bg-ink text-bg hover:opacity-85' : 'bg-raised hover:bg-line'} ${p.className ?? ''}`}>{children}</button>;
 
 export const Head = ({ title, children }: { title: string; children?: ReactNode }) => (
-  <div className="mb-8 max-w-4xl"><h1 className="wide text-[clamp(30px,3vw,46px)] leading-[1.06]">{title}</h1>{children && <p className="mt-3 max-w-[62ch] text-base text-soft">{children}</p>}</div>
+  <div className="mb-8 max-w-4xl"><h1 className="wide text-[clamp(28px,2.5vw,42px)] leading-[1.06]">{title}</h1>{children && <p className="mt-3 max-w-[62ch] text-base text-soft">{children}</p>}</div>
 );
 export const Section = ({ title, note, children, className = '' }: { title: string; note?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={className}><h2 className="wide text-xl leading-tight">{title}</h2>{note && <p className="mt-1.5 max-w-[68ch] text-soft">{note}</p>}<div className="mt-4">{children}</div></section>

@@ -1,44 +1,74 @@
 # Insights for PRTG
 
+[![Latest release](https://img.shields.io/github/v/release/ttanlaka/insights-for-prtg)](https://github.com/ttanlaka/insights-for-prtg/releases/latest) [![MIT License](https://img.shields.io/github/license/ttanlaka/insights-for-prtg)](LICENSE)
+
 PRTG tells you what is down. This app tells you what it costs, which few causes are behind most alarms, which alarm emails you could probably avoid, and which disk fills up next.
 
-**[Try the live demo](https://ttanlaka.github.io/insights/)** in your browser. All its data is made up.
+**[Try the live demo](https://ttanlaka.github.io/insights/)** · **[Download for Windows](https://github.com/ttanlaka/insights-for-prtg/releases/latest/download/Insights-for-PRTG.zip)** · [Install](#install) · [How it works](#how-it-works) · [Limits](#limits) · [License](#license)
 
-![Home with sample data](docs/overview.png)
+![The home page: causes, servers, services, alarm emails and the next full disk](docs/overview.png)
 
-It needs Windows and a PRTG server. There is nothing to install, and it never changes anything in PRTG.
+It runs on your own PC, only reads from PRTG and needs no installation. All pictures here show made-up sample data.
 
-## Start
+## See it in action
 
-1. Download [Insights-for-PRTG.zip](https://github.com/ttanlaka/insights-for-prtg/releases/latest/download/Insights-for-PRTG.zip), unpack it and double-click **Start Dashboard.cmd**. The app opens in its own window. Windows may ask first, because the file comes from the internet.
-2. Choose **Look at sample data** to try it, or enter your PRTG address and an API key with **read access**.
+### Watch how a failure spread
 
-You can add more PRTG servers later with **PRTG servers** in the menu. All screens then show them together, or only the one you pick.
+The network map shows which device probably depends on which, worked out from what failed together. Pick a failure and replay it step by step. The app names the probable root cause and lists the reasons for and against it.
 
-In PRTG you create the key under Setup, Account Settings, API Keys. **Put an icon on my desktop** makes the next start quicker.
+![A failure in the data centre spreads over the network map and recovers](docs/replay.gif)
 
-## What you see
+### See which alarm emails you could avoid
 
-- **Home.** One widget for each question: what is down, are the services on target, how many emails could probably be avoided, which disk fills up next, and what to do first. Small trend lines and a comparison with the time before show if it gets better or worse. Below it, every device with its picture and its state. Click **Arrange widgets** to move or hide widgets.
-- **Timeline.** Every failure of the period on one page, one row per device. Drag across it to zoom in, or play the period like a film. It also shows which devices keep failing together, when failures start and how long they last.
-- **Network map.** Which device depends on which, worked out from what failed together. Correct it with a click. Pick a failure and watch how it spread, step by step.
-- **Causes.** Hundreds of alarms become a short list of causes. When a router takes 25 sensors down, that is one cause. The app names the probable root and lists the reasons for and against it.
-- **Alarm emails.** Every email is an envelope, and every fix has a switch. You see how many emails would be left if some devices depended on their router, if Ping spoke for the whole device, or if PRTG waited longer. All numbers are estimates. Each fix comes with its proof, a comparison of before and after, and the steps in PRTG.
-- **Services.** Enter what an hour of downtime costs and which uptime you promised. You see the money lost and who missed the target.
-- **Full disks.** Which disks reach their limit, in about how many days, and how sure that is.
-- **Blind spots.** Times when PRTG saw nothing, forgotten devices, long pauses, and warnings that came hours before a failure.
-- **Error log.** Every failure in plain words, with what to check. English and German messages are recognised. You can export it for Excel.
-- **Report.** One report for your manager or customer, ready to print or save as PDF.
+Every email is an envelope, and every fix has a switch. Each fix comes with its proof and the steps in PRTG. All numbers are estimates.
+
+![Switching fixes off and on changes the number of alarm emails](docs/emails.gif)
+
+### Keep several PRTG servers in one view
+
+See all sites together or pick one. If a server cannot be reached, the others keep working.
+
+![Switching from all servers to the branch offices and back](docs/servers.gif)
+
+## All screens
+
+| Screen | The question it answers |
+| --- | --- |
+| **Home** | What is down, what does it cost, and what should I do first? You can move and hide the widgets. |
+| **Timeline** | When did what fail, and which devices keep failing together? |
+| **Network map** | What depends on what, and how did a failure spread? |
+| **Causes** | Which few causes are behind hundreds of alarms? |
+| **Error log** | What does this error mean, and what should I check? Understands English and German messages and exports to Excel. |
+| **Alarm emails** | Which emails could we probably avoid, and how? |
+| **Full disks** | Which disk reaches its limit, and in about how many days? |
+| **Blind spots** | When did PRTG see nothing, and what has been forgotten? |
+| **Services** | Did we keep the uptime we promised, and what did downtime cost? |
+| **Report** | One report for a manager or customer, ready to print or save as PDF. |
+
+| Services | Causes |
+| --- | --- |
+| ![Uptime, targets and cost for each service](docs/services.png) | ![Causes sorted by lost service time](docs/causes.png) |
+| **Timeline** | **Full disks** |
+| ![Every failure of the year, one row for each device](docs/timeline.png) | ![Free space of each disk with a forecast](docs/disks.png) |
 
 The strip at the top shows the whole year. Move or resize the window on it, and every screen follows. Ctrl+K finds any device, cause or service. There are light and dark colours.
 
-![Network map with sample data](docs/map.png)
+## Install
 
-![Alarm emails with sample data](docs/emails.png)
+**You need** Windows 10 or 11, a PRTG server that this PC can reach, and a PRTG API key with **read access**.
 
-![Services with sample data](docs/services.png)
+1. Download [Insights-for-PRTG.zip](https://github.com/ttanlaka/insights-for-prtg/releases/latest/download/Insights-for-PRTG.zip) and unpack it into a folder where it can stay.
+2. Double-click **Start Dashboard.cmd**. The app opens in its own window. Windows may ask first, because the file comes from the internet.
+3. In PRTG, create the key under Setup, Account Settings, API Keys.
+4. Enter your PRTG address and the key. To look around first, choose **Look at sample data**.
 
-## A full year of history
+**Put an icon on my desktop** on the start page makes the next start quicker. You can add more servers later with **PRTG servers** in the menu.
+
+**Update:** close the app, then copy the new files over the old ones. Keep the `data` folder, and your keys, history and settings stay.
+
+**Remove:** delete the folder and the desktop icon. Nothing else was installed.
+
+### Keep a full year of history
 
 PRTG normally deletes failure records after 30 days. There are two ways to keep more:
 
@@ -47,13 +77,36 @@ PRTG normally deletes failure records after 30 days. There are two ways to keep 
 
 Records that PRTG has already deleted do not come back.
 
-## Your data
+## How it works
 
-- The app runs only on your PC, and other computers cannot open it.
-- If you choose to remember the key, it is encrypted for your Windows account.
-- A saved copy contains your device names but not your key.
+```mermaid
+flowchart LR
+  subgraph pc["Your PC"]
+    page["<b>App page</b><br/>dashboard.html<br/>all calculations and screens"]
+    helper["<b>Local helper</b><br/>Start-Dashboard.ps1<br/>only this PC can reach it"]
+    data[("<b>data folder</b><br/>encrypted keys<br/>history and settings")]
+  end
+  p1["PRTG server 1"]
+  p2["PRTG server 2"]
+  page <-->|"localhost, with a secret<br/>that is new at every start"| helper
+  helper <--> data
+  helper -->|"PRTG API, read only"| p1
+  helper -->|"PRTG API, read only"| p2
+```
 
-## How it counts
+- **Local helper.** A small web server in PowerShell, which is part of Windows. It passes the page's questions on to PRTG and adds the key.
+- **App page.** One file with everything in it, built with React, TypeScript and Tailwind CSS. It loads nothing from the internet.
+- **While it is open,** the app reads new records every minute. After you close the window, the helper stops by itself within about ten minutes, or at once with **Close app**.
+
+### Your data
+
+- Nothing is sent to anyone except your own PRTG servers. There is no tracking and no account.
+- If you choose to remember a key, it is encrypted for your Windows account. Each key only goes to its own server. Use an `https` address, so the key is also protected on the network.
+- The history in the `data` folder is not encrypted. It contains device names and error messages.
+- **Save a copy** makes a file with your device names in it, but never your key.
+
+<details>
+<summary><b>How it counts</b></summary>
 
 - A **service** is a PRTG group. It is interrupted while at least one of its devices is down. You can leave devices out.
 - A **device** is down when its Ping is down. Without Ping, all its sensors must be down.
@@ -65,18 +118,46 @@ Records that PRTG has already deleted do not come back.
 - The app cannot see your notification settings, so it counts one **email** for every time a sensor was down longer than the waiting time you choose. An email counts as avoidable only if the device it would depend on was down at the same moment and sent its own email.
 - The cost is the interrupted time multiplied by the hourly cost you enter. It is an estimate.
 
+</details>
+
 ## Limits
 
-- Early version, tested with sample data, a simulated PRTG server and the log of one small real PRTG server. Dependencies between devices have only been tested with sample data. Try a suggestion on one device first.
+- This is an early version. It has been tested with sample data and simulated PRTG servers, and an earlier version with the log of one small real PRTG server. Dependencies between devices have only been tested with sample data, so try a suggestion on one device first.
 - PRTG does not tell the app which cables exist. The network map is a suggestion until you confirm it.
 - The device pictures are guessed from the device names.
 - The forecast continues the trend of the last 60 days. It cannot know about a sudden change.
+- With several servers, all share one currency and one waiting time for emails.
 - It uses the PRTG API v1.
 
-## Change the app
+Found a problem or have an idea? [Open an issue](https://github.com/ttanlaka/insights-for-prtg/issues). Please leave out keys, addresses and real device names.
 
-The source is in `app` and needs Node.js. Run `npm install`, then `npm run build`, which also updates `dashboard.html`. `npm test` runs the tests.
+## Build it yourself
+
+You need Node.js 24 or newer.
+
+```powershell
+git clone https://github.com/ttanlaka/insights-for-prtg.git
+cd insights-for-prtg/app
+npm install
+npm test
+npm run build
+```
+
+The build writes `dashboard.html` and `THIRD-PARTY-NOTICES.txt` in the main folder. To try the app without a real PRTG, run `node test/fake-prtg.ts` and connect to `http://127.0.0.1:8793` with the key `good+key/1=`.
+
+| Where | What |
+| --- | --- |
+| `Start-Dashboard.ps1` | The local helper |
+| `app/src/analysis.ts` | Failures, services, causes and forecasts |
+| `app/src/noise.ts` | Alarm emails and fixes |
+| `app/src/network.ts` | Dependencies and probable root causes |
+| `app/src/sites.ts` | Several servers in one view |
+| `app/test` | Tests and the simulated PRTG |
 
 ## License
 
-MIT. This project is not affiliated with Paessler. PRTG is a trademark of Paessler GmbH.
+[MIT](LICENSE). You may use, change and share this app for free, also at work and in commercial products. Keep the copyright and license text in copies. It comes without a warranty.
+
+The app contains other open source packages, such as React, Motion, D3, Lucide icons and the Archivo font. Their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+This project is not affiliated with Paessler. PRTG is a trademark of Paessler GmbH.

@@ -50,15 +50,15 @@ const times = (k: number, n: number) => (n === 1 ? (k ? 'the one time' : '0 of 1
 /** Simple checks that a person can repeat in the log. The level is only how many of them are met. */
 export function explain(m: Model, c: Cause, links: Map<number, Link>): Why {
   const n = c.incidents.length, level = (met: number, of: number): Why['level'] => (met >= of - 1 ? 'strong' : met >= of - 2 ? 'likely' : 'unclear');
-  if (c.key.startsWith('probe|')) return { root: null, level: 'strong', reasons: [{ ok: true, text: 'PRTG itself reported that the probe was disconnected.' }, { ok: true, text: 'Everything behind a probe goes dark with it, so the devices are probably fine.' }], other: null };
+  if (c.key.startsWith('probe|')) return { root: null, level: 'strong', reasons: [{ ok: true, text: 'PRTG reported the probe as disconnected' }, { ok: true, text: 'Its devices are probably fine' }], other: null };
   if (c.devs.size === 1) {
     const root = m.devices.get([...c.devs][0])!, alone = c.incidents.filter((x) => x.devs.size === 1).length, isPing = (id: number) => /^ping\b/i.test(m.d.sensors[id][0]), ping = c.incidents.filter((x) => x.list.some((f) => isPing(f.id) && f.why.id !== 'limit')).length, one = new Set(c.list.map((f) => f.id)).size === 1;
     const said = c.list.filter((f) => f.why.id === c.list[0].why.id).length;
     const reasons = [
-      { ok: alone === n, text: `Nothing else failed within two minutes, ${times(alone, n)}.` },
-      ping ? { ok: ping / n >= 0.6, text: `Ping failed too, ${times(ping, n)}. So the device or its connection was gone, not only one service.` } : { ok: one, text: one ? `Only the sensor ${c.list[0].sensor} failed. ${root.ping ? 'Ping stayed up, so the device was reachable.' : 'The device has no Ping sensor, so nobody knows if it was reachable.'}` : 'Several sensors failed, but Ping did not.' },
-      { ok: said / c.list.length >= 0.8, text: `${said} of ${plural(c.list.length, 'message')} point to the same kind of problem: ${c.list[0].why.label.toLowerCase()}.` },
-      { ok: n >= 3, text: n >= 3 ? `It happened ${plural(n, 'time')}, so it is a pattern.` : 'It happened fewer than 3 times. That can be chance.' },
+      { ok: alone === n, text: `Nothing else failed in ${alone} of ${n}` },
+      ping ? { ok: ping / n >= 0.6, text: `Ping failed too in ${ping} of ${n}, so the whole device was gone` } : { ok: one, text: one ? `Only ${c.list[0].sensor} failed, ${root.ping ? 'Ping stayed up' : 'and there is no Ping sensor'}` : 'Several sensors failed, but not Ping' },
+      { ok: said / c.list.length >= 0.8, text: `${said} of ${plural(c.list.length, 'message')} say: ${c.list[0].why.label.toLowerCase()}` },
+      { ok: n >= 3, text: n >= 3 ? `A pattern, ${n} times` : 'Fewer than 3 times, can be chance' },
     ];
     return { root, level: level(reasons.filter((r) => r.ok).length, 4), reasons, other: null };
   }
@@ -68,11 +68,11 @@ export function explain(m: Model, c: Cause, links: Map<number, Link>): Why {
     const v = m.devices.get(d)!, ping = (x: Incident) => x.list.some((f) => f.dev === d && (!v.ping || /^ping\b/i.test(f.sensor)) && f.why.id !== 'limit'), inIt = c.incidents.filter((x) => x.devs.has(d)).length, first = c.incidents.filter((x) => x.list.some((f) => f.dev === d && f.t - x.t < 1000)).length;
     const own = m.incidents.filter(ping), rest = regular.filter((y) => y !== d), drag = own.filter((x) => rest.filter((y) => x.devs.has(y)).length >= Math.max(1, rest.length / 2)).length, set = [...links].filter(([k, l]) => l.kind === 'set' && l.parent === d && c.devs.has(k)).length, net = NETWORK.test(v.name);
     const reasons = [
-      { ok: inIt / n >= 0.9, text: `${v.name} was part of it ${times(inIt, n)}.` },
-      { ok: first / n >= 0.6, text: `It was the first to fail, ${times(first, n)}.` },
-      { ok: rest.length > 0 && own.length > 0 && drag / own.length >= 0.8, text: own.length ? `When ${v.name} went down, at least half of the usual others failed with it: ${times(drag, own.length)}.` : `${v.name} never went down completely.` },
-      { ok: set > 0 || net, text: set ? `You set ${plural(set, 'device')} as depending on it.` : net ? 'Its name says it is network equipment, which other devices need.' : 'Its name does not say that others need it.' },
-      { ok: n >= 3, text: n >= 3 ? `It happened ${plural(n, 'time')}, so it is a pattern.` : 'It happened fewer than 3 times. That can be chance.' },
+      { ok: inIt / n >= 0.9, text: `Involved in ${inIt} of ${n}` },
+      { ok: first / n >= 0.6, text: `First to fail in ${first} of ${n}` },
+      { ok: rest.length > 0 && own.length > 0 && drag / own.length >= 0.8, text: own.length ? `Others failed with it in ${drag} of ${own.length}` : 'It never went down completely' },
+      { ok: set > 0 || net, text: set ? `You set ${plural(set, 'device')} as depending on it` : net ? 'Named like network equipment' : 'Not named like network equipment' },
+      { ok: n >= 3, text: n >= 3 ? `A pattern, ${n} times` : 'Fewer than 3 times, can be chance' },
     ];
     return { v, reasons, met: reasons.filter((r) => r.ok).length, sure: inIt / n + first / n + (own.length ? drag / own.length : 0) + (set ? 2 : net ? 0.5 : 0) };
   };

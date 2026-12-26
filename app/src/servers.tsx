@@ -13,8 +13,8 @@ export function ServerFields({ named, remember }: { named?: boolean; remember?: 
       {named && <label className="block font-medium">Name<input name="name" maxLength={40} placeholder="Hamburg" className="field mt-1 block w-full font-normal" autoComplete="off" /></label>}
       <label className="block font-medium">PRTG address<input name="server" required className="field mt-1 block w-full font-normal" defaultValue={named ? '' : 'https://127.0.0.1'} placeholder="https://prtg.example.com" autoComplete="off" spellCheck={false} /></label>
       <label className="block font-medium">API key<input name="key" type="password" required className="field mt-1 block w-full font-normal" autoComplete="off" /></label>
-      <label className="flex gap-3"><input name="remember" type="checkbox" defaultChecked={remember} className="mt-1 size-4 accent-ink" /><span>Remember the key on this PC. It is encrypted for your Windows account.</span></label>
-      <label className="flex gap-3"><input name="trust" type="checkbox" defaultChecked={!named} className="mt-1 size-4 accent-ink" /><span>Accept the server's own certificate. Only for a PRTG on your own network.</span></label>
+      <label className="flex gap-3"><input name="remember" type="checkbox" defaultChecked={remember} className="mt-1 size-4 accent-ink" /><span>Remember the key, encrypted on this PC</span></label>
+      <label className="flex gap-3"><input name="trust" type="checkbox" defaultChecked={!named} className="mt-1 size-4 accent-ink" /><span>Accept the server's own certificate (own network only)</span></label>
     </>
   );
 }
@@ -41,7 +41,7 @@ export function Servers({ open, close, parts, add, rename, remove }: { open: boo
             <span className="min-w-40 flex-1"><span className="block break-all">{p.url}</span><span className={`block text-sm ${p.error ? 'text-down' : 'text-soft'}`}>{p.error ?? `Read ${when(p.data.now)}`}</span></span>
             <button type="button" onClick={() => drop(p)} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${sure === p.id ? 'bg-down text-bg' : 'text-soft hover:bg-raised hover:text-ink'}`}><Trash2 size={16} />{sure === p.id ? 'Really remove' : 'Remove'}</button>
           </li>))}</ul>
-        <p className="mt-3 text-sm text-soft">Removing deletes the saved key. The history of that server stays in the data folder and is used again if you add it later.</p>
+        <p className="mt-3 text-sm text-soft">Removing deletes the saved key, not the history.</p>
         <h3 className="wide mt-7 mb-3 text-base">Add a server</h3>
         <form onSubmit={submit} className="space-y-4"><ServerFields named remember={parts.some((p) => p.saved)} /><div className="flex flex-wrap items-center gap-4"><Button strong type="submit" disabled={busy}>Add server</Button><p role="status" className="min-w-0 flex-1 text-warn">{text}</p></div></form>
       </div>

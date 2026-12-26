@@ -1,5 +1,6 @@
 // Pictures for devices. PRTG does not say what a device is, so the kind is guessed from its name.
 import type { ReactNode } from 'react';
+import { ART3D } from './art3d.ts';
 
 const KINDS: [string, RegExp][] = [
   ['scanner', /scan|barcode/], ['mail', /mail|exchange|smtp|imap/], ['storage', /\bnas|nas\b|backup|storage|\bsan\b|synology|qnap/], ['printer', /print|drucker|kyocera|laserjet/], ['camera', /cam(era)?\b|cam-|kamera|cctv|\bnvr/],
@@ -32,5 +33,7 @@ const ART: Record<string, ReactNode> = {
   device: <><rect x={3} y={5} width={18} height={14} rx={2} />{bar(6, 8.500, 7)}{dot(17, 9.200)}{bar(6, 13.500, 12)}</>,
 };
 /** Put this once on the page. Everything else points at it, also the map, which is not drawn by React. */
-export const DeviceArt = () => <svg width={0} height={0} aria-hidden className="absolute">{Object.entries(ART).map(([k, v]) => <symbol key={k} id={'dev-' + k} viewBox="0 0 24 24" fill="currentColor">{v}</symbol>)}</svg>;
+export const DeviceArt = () => <svg width={0} height={0} aria-hidden className="absolute">{Object.entries(ART).map(([k, v]) => <symbol key={k} id={'dev-' + k} viewBox="0 0 24 24" fill="currentColor">{v}</symbol>)}{Object.entries(ART3D).map(([k, [src]]) => <symbol key={k} id={'art-' + k} viewBox="0 0 184 184"><image href={'data:image/webp;base64,' + src} width={184} height={184} /></symbol>)}</svg>;
+/** The 3D picture of a device with its blinking lights. From about 36 pixels on. */
+export const Picture = ({ name, size, state = 'up', className = '' }: { name: string; size: number; state?: 'up' | 'down' | 'warn' | 'dark'; className?: string }) => { const k = kindOf(name); return <svg width={size} height={size} viewBox="0.17 0.08 0.66 0.8" aria-hidden className={`inline-block flex-none ${className}`}><use href={'#art-' + k} width={1} height={1} opacity={state === 'dark' ? 0.4 : 1} />{state !== 'dark' && ART3D[k][1].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={0.017} fill={`var(--color-${state})`} className={state === 'down' ? 'lit lit-fast' : 'lit'} style={{ animationDelay: `${-i * 0.7}s` }} />)}</svg>; };
 export const Device = ({ name, size = 18, className = '', cutout = 'var(--color-bg)' }: { name: string; size?: number; className?: string; cutout?: string }) => <svg width={size} height={size} aria-hidden className={`inline-block flex-none ${className}`} style={{ ['--cut' as string]: cutout }}><use href={'#dev-' + kindOf(name)} /></svg>;

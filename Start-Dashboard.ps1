@@ -153,6 +153,12 @@ function Invoke-Route($c) {
             $day = [datetime]::Today
             Send $c 200 'application/json' (Read-Prtg $t "id=$([int]$q.QueryString['id'])&avg=86400&sdate=$($day.AddDays(-60).ToString('yyyy-MM-dd-HH-mm-ss'))&edate=$($day.ToString('yyyy-MM-dd-HH-mm-ss'))&usecaption=1" 'historicdata.json')
         }
+        'GET /api/values' {     # averages for one sensor and one period
+            $t = Get-Target $q; $avg = [int]$q.QueryString['avg']; $from = [long]$q.QueryString['from']; $to = [long]$q.QueryString['to']
+            if ($avg -notin 300, 900, 3600, 21600 -or $to -le $from -or ($to - $from) / $avg -gt 2000) { throw 'This period is not possible.' }
+            $say = { param($s) [DateTimeOffset]::FromUnixTimeSeconds($s).LocalDateTime.ToString('yyyy-MM-dd-HH-mm-ss') }
+            Send $c 200 'application/json' (Read-Prtg $t "id=$([int]$q.QueryString['id'])&avg=$avg&sdate=$(& $say $from)&edate=$(& $say $to)&usecaption=1" 'historicdata.json')
+        }
         'GET /api/settings' { $f = (Get-HistoryFile (Get-Target $q)).Replace('history-', 'settings-'); Send $c 200 'application/json' $(if (Test-Path $f) { [IO.File]::ReadAllText($f, $utf8) } else { 'null' }) }
         'POST /api/settings' {
             $f = (Get-HistoryFile (Get-Target $q)).Replace('history-', 'settings-'); $text = Read-Body $q; [void]($text | ConvertFrom-Json)

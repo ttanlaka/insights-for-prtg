@@ -1,5 +1,5 @@
 // How a period compares with the one before, and how numbers moved inside it. No drawing in here.
-import { answer, cross, DAY, total, type Answers, type Model, type Settings } from './analysis.ts';
+import { answer, cross, DAY, HOUR, MIN, total, type Answers, type Model, type Iv, type Settings } from './analysis.ts';
 
 export const period = (ms: number) => { const d = Math.round(ms / DAY); return d >= 60 ? `${Math.round(d / 30.4)} months` : d === 1 ? 'day' : `${d} days`; };
 /** half: the log does not reach back far enough, so the later half is compared with the earlier half. */
@@ -35,6 +35,24 @@ export const lostTime = (b: Bucket[], a: Answers) => b.map((x) => a.services.red
 export function unseen(b: Bucket[], m: Model): number[] {
   const n = Object.keys(m.d.sensors).length || 1;
   return b.map((x) => m.blind.reduce((s, y) => s + Math.max(0, Math.min(y.end, x.to) - Math.max(y.t, x.from)), 0) / n / Math.max(1, x.to - x.from));
+}
+
+/* ---------- Bars that begin at round times ---------- */
+export type Slots = { at: number[]; step: number };
+/** Bars of one hour, one day or one week, never of 7 hours and 13 minutes. */
+export function slots(from: number, to: number, most: number): Slots {
+  const step = [MIN, 5 * MIN, 15 * MIN, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY].find((s) => (to - from) / s <= most) ?? 7 * DAY, d = new Date(from), at: number[] = []; d.setHours(0, 0, 0, 0);
+  if (step < DAY) for (let t = +d; t < to; t += step) { if (t + step > from) at.push(t); }
+  else { if (step > DAY) d.setDate(d.getDate() - (d.getDay() + 6) % 7); while (+d < to) { at.push(+d); d.setDate(d.getDate() + step / DAY); } }
+  return { at, step };
+}
+const place = (at: number[], t: number) => { let lo = 0, hi = at.length; while (lo < hi) { const i = (lo + hi) >> 1; at[i] <= t ? (lo = i + 1) : (hi = i); } return lo - 1; };
+export function count(s: Slots, times: number[]): number[] { const out = s.at.map(() => 0); for (const t of times) { const i = place(s.at, t); if (i >= 0) out[i]++; } return out; }
+/** How much time of these ranges falls into each bar, in milliseconds. */
+export function shares(s: Slots, list: Iv[]): number[] {
+  const out = s.at.map(() => 0);
+  for (const [a, b] of list) for (let i = Math.max(0, place(s.at, a)); i < out.length && s.at[i] < b; i++) out[i] += Math.max(0, Math.min(b, s.at[i + 1] ?? s.at[i] + s.step) - Math.max(a, s.at[i]));
+  return out;
 }
 
 /* ---------- Widgets on the home page ---------- */

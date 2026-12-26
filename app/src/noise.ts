@@ -101,5 +101,5 @@ export function words(r: Result, x: Rule): { title: string; why: string; steps: 
 /** The line for the to-do list on the first page. */
 export function mailFinding(r: Result, off: string[]): Finding | null {
   const less = r.before - r.after, top = r.rules.find((x) => !off.includes(x.key));
-  return r.before < 10 || less / r.before < 0.2 || !top ? null : { key: 'mail', tone: 'amber', title: `Estimated potential to reduce alarm emails by ${Math.round(less / r.before * 100)}\u00a0%`, text: `This is an estimate. The best first fix: ${words(r, top).title}.`, impact: less.toLocaleString('en'), unit: 'fewer, estimated', go: { view: 'emails' } };
+  return r.before < 10 || less / r.before < 0.2 || !top ? null : { key: 'mail', tone: 'amber', title: `About ${Math.round(less / r.before * 100)}\u00a0% of alarm emails look avoidable`, text: `An estimate. Best first fix: ${words(r, top).title}.`, impact: less.toLocaleString('en'), unit: 'fewer, estimated', go: { view: 'emails' } };
 }

@@ -1,12 +1,12 @@
 {
   "name": "insights-for-prtg",
   "private": true,
-  "version": "0.6.1",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test test/analysis.test.ts test/noise.test.ts test/network.test.ts test/trend.test.ts test/sites.test.ts"
+    "test": "node --test test/analysis.test.ts test/noise.test.ts test/network.test.ts test/trend.test.ts test/sites.test.ts test/values.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^6.0.0",
@@ -14,7 +14,8 @@
     "lucide-react": "^1.96.0",
     "motion": "^15.0.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "uplot": "^1.6.32"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

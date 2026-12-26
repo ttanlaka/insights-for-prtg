@@ -3,13 +3,14 @@ import { motion, MotionConfig } from 'motion/react';
 import { Download, Moon, PanelLeftClose, PanelLeftOpen, Power, RefreshCw, Save, Search, Server, Sun, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { answer, build, DAY, type Answers, type Iv, type Settings } from './analysis.ts';
-import { api, load, loadTrends, openServer, saveFile, type Listed } from './data.ts';
+import { answer, build, DAY, rawId, siteOf, type Answers, type Iv, type Settings } from './analysis.ts';
+import { api, load, loadTrends, openServer, paced, saveFile, type Listed } from './data.ts';
 import { DeviceArt } from './devices.tsx';
 import { Field, type FieldHandle } from './field.tsx';
 import { Emails } from './emails.tsx';
 import { analyse, mailFinding } from './noise.ts';
 import { film, FailureMap, type MapHandle } from './map.tsx';
+import { Graphs } from './graphs.tsx';
 import { Home } from './home.tsx';
 import { Logo, SCREEN } from './icons.tsx';
 import { NetworkMap } from './network.tsx';
@@ -27,13 +28,13 @@ declare global { interface Window { SAVED?: Opened; DEMO?: boolean } }
 /** A saved copy or the online demo: there is no server behind the page. */
 const SAVED = window.SAVED ?? (window.DEMO ? demo() : undefined);
 const MENU: [string, [View, string][]][] = [
-  ['', [['overview', 'Home']]],
+  ['', [['overview', 'Home'], ['graphs', 'Graphs']]],
   ['What went wrong', [['timeline', 'Timeline'], ['map', 'Network map'], ['causes', 'Causes'], ['log', 'Error log']]],
   ['What to improve', [['emails', 'Alarm emails'], ['forecast', 'Full disks'], ['gaps', 'Blind spots']]],
   ['For your business', [['services', 'Services'], ['report', 'Report']]],
 ];
 const VIEWS = MENU.flatMap(([, l]) => l);
-const SCREENS: Record<View, () => React.ReactNode> = { overview: () => <Home />, timeline: () => <Timeline />, map: () => <NetworkMap />, causes: () => <Causes />, emails: () => <Emails />, services: () => <Services />, forecast: () => <Forecasts />, gaps: () => <Gaps />, log: () => <Log />, report: () => <Report /> };
+const SCREENS: Record<View, () => React.ReactNode> = { overview: () => <Home />, graphs: () => <Graphs />, timeline: () => <Timeline />, map: () => <NetworkMap />, causes: () => <Causes />, emails: () => <Emails />, services: () => <Services />, forecast: () => <Forecasts />, gaps: () => <Gaps />, log: () => <Log />, report: () => <Report /> };
 
 function useTheme(): [Theme, () => void] {
   const [t, set] = useState<Theme>(() => (document.documentElement.dataset.theme = localStorage.getItem('theme') === 'light' ? 'light' : 'dark'));
@@ -80,6 +81,7 @@ function App() {
     });
     return () => { stop = true; };
   }, [live, ids, refresh]);
+  const read = useMemo(() => (live ? (id: number, a: number, b: number, size: number, wanted: () => boolean) => { const server = latest.current[siteOf(id)]?.id; return paced(server, () => api(`values?server=${server}&id=${rawId(id)}&from=${a / 1000}&to=${b / 1000}&avg=${size / 1000}`), true, wanted); } : null), [live]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const setSettings = (s: Settings) => {
     const next = splitSettings(parts, sets, s); setSets(next); if (!live) return;
@@ -90,10 +92,10 @@ function App() {
   const saveReport = async () => { const page = await (await fetch('/')).text(), json = JSON.stringify({ parts, sets, days }).replace(/</g, '\\u003c'); saveFile(`prtg-insights-${new Date().toISOString().slice(0, 10)}.html`, 'text/html', page.replace('<head>', () => `<head><script>window.SAVED=${json}</script>`)); };
 
   if (closed) return <p className="p-16 text-center text-soft">The app is closed. You can close this window.</p>;
-  if (!data || !m || !a || !mail) return <Start onReady={(o) => { setSets(o.sets); setDays(o.days); choose(null); setNav({ view: 'overview' }); setParts(o.parts); }} />;
+  if (!data || !m || !a || !mail) return <Start theme={theme} flip={flip} onReady={(o) => { setSets(o.sets); setDays(o.days); choose(null); setNav({ view: 'overview' }); setParts(o.parts); }} />;
   const from = range?.[0] ?? data.now - days * DAY, to = range?.[1] ?? data.now, missing = !data.sample && !range ? shortLogs(m.since, from) : [], broken = parts.filter((p) => p.error && (!only || p.id === only)), quit = () => { api('quit', {}).catch(() => {}); setClosed(true); };
   return (
-    <AppContext.Provider value={{ m, a, mail, days, range, setRange, theme, settings, setSettings, nav, go, only, setOnly, trendStep: step }}>
+    <AppContext.Provider value={{ m, a, mail, days, range, setRange, theme, settings, setSettings, nav, go, only, setOnly, trendStep: step, read }}>
       <div className={`grid h-screen ${slim ? 'grid-cols-[64px_minmax(0,1fr)]' : 'grid-cols-[232px_minmax(0,1fr)]'} max-lg:block max-lg:h-auto print:block print:h-auto`}>
         <aside className={`noprint flex flex-col overflow-x-hidden overflow-y-auto border-r border-line bg-surface ${slim ? 'slim lg:px-2' : ''} px-3 pt-5 pb-3 [scrollbar-width:thin] max-lg:flex-row max-lg:flex-wrap max-lg:items-center max-lg:border-r-0 max-lg:border-b max-lg:pt-3 max-lg:pb-1`}>
           <div className={`flex items-center justify-between gap-2 max-lg:px-1 ${slim ? 'lg:flex-col' : 'pl-3'}`}><Logo /><button type="button" onClick={fold} title="Ctrl B" aria-label={slim ? 'Expand menu' : 'Collapse menu'} className="rounded-lg p-1.5 text-soft hover:bg-raised hover:text-ink max-lg:hidden">{slim ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button></div>
@@ -104,7 +106,7 @@ function App() {
                 {group && (slim ? <hr className="mx-2 my-2 border-line max-lg:hidden" /> : <p className="mt-5 mb-1 px-3 text-sm text-soft max-lg:hidden">{group}</p>)}
                 {list.map(([k, t]) => { const Icon = SCREEN[k]; return (
                   <button key={k} type="button" aria-label={t} title={slim ? t : undefined} aria-current={nav.view === k ? 'page' : undefined} onClick={() => go({ view: k })} className="relative flex w-full items-center gap-3 rounded-lg px-3 py-2 font-medium whitespace-nowrap text-soft transition-colors hover:text-ink aria-[current=page]:text-ink max-lg:w-auto max-lg:gap-2">
-                    {nav.view === k && <motion.span layoutId={slim ? 'nav-small' : 'nav'} className="absolute inset-0 rounded-lg bg-raised" transition={{ type: 'spring', stiffness: 500, damping: 42 }} />}<Icon size={19} className={`relative flex-none ${nav.view === k ? 'text-down' : ''}`} /><span className="lab relative">{t}</span>
+                    {nav.view === k && <motion.span layoutId={slim ? 'nav-small' : 'nav'} className="absolute inset-0 rounded-lg bg-raised" transition={{ type: 'spring', stiffness: 500, damping: 42 }} />}<Icon size={19} className={`relative flex-none ${nav.view === k ? 'nod text-down' : ''}`} /><span className="lab relative">{t}</span>
                   </button>
                 ); })}
               </div>
@@ -144,11 +146,11 @@ function App() {
 function Why() {
   const ref = useRef<HTMLDialogElement>(null);
   return <><button type="button" className="underline underline-offset-4" onClick={() => ref.current?.showModal()}>Keep a full year</button>
-    <dialog ref={ref} className="m-auto max-w-lg rounded-xl border border-edge bg-surface p-7 text-ink backdrop:bg-black/60"><h2 className="wide text-xl">How to keep a full year</h2><p className="mt-3">PRTG normally deletes its log after 30 days. To change that, open Setup, System Administration, Core Server, Historic Data Purging in PRTG and set the log file records to 365 days.</p><p className="mt-3">Deleted records do not come back. This app also keeps what it reads on this PC, so nothing gets lost if you open it at least once a month.</p><form method="dialog" className="mt-5"><Button type="submit">Close</Button></form></dialog></>;
+    <dialog ref={ref} className="m-auto max-w-lg rounded-xl border border-edge bg-surface p-7 text-ink backdrop:bg-black/60"><h2 className="wide text-xl">How to keep a full year</h2><p className="mt-3">In PRTG, open Setup, System Administration, Core Server, Historic Data Purging. Set the log file records to 365 days.</p><p className="mt-3">Or open this app once a month. It keeps what it reads.</p><form method="dialog" className="mt-5"><Button type="submit">Close</Button></form></dialog></>;
 }
 
-function Start({ onReady }: { onReady: (o: Opened) => void }) {
-  const [known, setKnown] = useState<Listed[]>([]), [more, setMore] = useState(false), [text, setText] = useState(''), [busy, setBusy] = useState(false), [icon, setIcon] = useState(false), show = useMemo(() => { const m = build(sample()); return { m, list: m.failures.filter((f) => f.t > m.d.now - 365 * DAY) }; }, []), stamp = useRef<HTMLParagraphElement>(null), stop = useRef<() => void>(undefined), field = useRef<FieldHandle>(null), [theme, flip] = useTheme();
+function Start({ onReady, theme, flip }: { onReady: (o: Opened) => void; theme: Theme; flip: () => void }) {
+  const [known, setKnown] = useState<Listed[]>([]), [more, setMore] = useState(false), [text, setText] = useState(''), [busy, setBusy] = useState(false), [icon, setIcon] = useState(false), show = useMemo(() => { const m = build(sample()); return { m, list: m.failures.filter((f) => f.t > m.d.now - 365 * DAY) }; }, []), stamp = useRef<HTMLParagraphElement>(null), stop = useRef<() => void>(undefined), field = useRef<FieldHandle>(null);
   useEffect(() => { api('status').then((r) => setKnown(r.servers), (e) => setText(e.message)); return () => stop.current?.(); }, []);
   const connect = async (body: object | null) => {
     setBusy(true); setText('Connecting to PRTG');
@@ -170,7 +172,7 @@ function Start({ onReady }: { onReady: (o: Opened) => void }) {
       <div className="flex flex-col border-r border-line bg-surface px-11 py-9 max-sm:px-5">
         <Logo />
         <h1 className="wide mt-10 text-[50px] leading-[0.98]">What PRTG knows, but does not tell you</h1>
-        <p className="mt-4 max-w-[44ch] text-base text-soft">What downtime costs, which few causes create most of it, which alarm emails you could avoid, and what fails next.</p>
+        <p className="mt-4 max-w-[44ch] text-base text-soft">What downtime costs, what causes it, and what fails next.</p>
         {known.length > 0 && !more ? (
           <div className="mt-8"><div className="flex flex-wrap gap-3"><Button strong disabled={busy} onClick={() => connect(null)}>{known.length === 1 ? 'Open my PRTG' : `Open my ${known.length} servers`}</Button><Button disabled={busy} onClick={() => setMore(true)}>Add a server</Button></div><p className="mt-3 text-sm text-soft">Uses the saved {known.length === 1 ? 'key' : 'keys'} for {known.map((s) => s.name).join(', ')}. <button type="button" className="underline underline-offset-4 hover:text-ink" onClick={async () => { try { for (const s of known) await api('forget', { id: s.id }); setKnown([]); } catch (e) { setText((e as Error).message); } }}>Forget {known.length === 1 ? 'this key' : 'these keys'}</button></p></div>
         ) : (

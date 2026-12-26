@@ -181,7 +181,7 @@ function causes(m: Model, list: Failure[], sv: Service[]): Cause[] {
     const note = n >= 5 && hours[top] / n >= 0.6 ? `${hours[top]} of ${n} times it started between ${top}:00 and ${top + 1}:00. Look at what runs then, such as a backup or an update.`
       : n >= 5 && mid < 10 * MIN ? 'It usually comes back within minutes. ' + (main.id === 'limit' ? 'The limit is probably too tight, or PRTG should wait longer before it reports an error.' : main.id === 'probe' ? 'Short drops like this are often restarts, or a PC going to sleep.' : 'That points to a weak connection, such as a bad cable or Wi-Fi.') : '';
     const wide = key.startsWith('wide|');
-    return { key, title: names.get(key)!, means: wide ? 'Several devices fail in the same two minutes. The cause is something they share, such as a router, switch, power or VPN.' : main.means, checks: wide ? ['Find what these devices share, such as a router or a power strip, and check its log.', 'Add monitoring for that shared part, so PRTG names it first.'] : main.checks, note, list: fs, incidents, devs, time: total(span), outage, cost, open: incidents.some((x) => x.open), last: Math.max(...incidents.map((x) => x.t)) };
+    return { key, title: names.get(key)!, means: wide ? 'These devices fail together, so something they share is the cause.' : main.means, checks: wide ? ['Check what they share: router, switch, power or VPN.', 'Monitor that part, so PRTG names it first.'] : main.checks, note, list: fs, incidents, devs, time: total(span), outage, cost, open: incidents.some((x) => x.open), last: Math.max(...incidents.map((x) => x.t)) };
   }).sort((a, b) => b.outage - a.outage || b.list.length - a.list.length);
 }
 

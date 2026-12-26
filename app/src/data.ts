@@ -56,15 +56,34 @@ export async function openServer(s: Listed, progress: (text: string) => void): P
   try { return { part: { ...part, data: await load(s.id, s.server, null, false, (t) => progress(`${s.name}: ${t}`)) }, settings }; }
   catch (e) { const old = await api<Data | null>('history?server=' + s.id).catch(() => null); return { part: { ...part, error: (e as Error).message, data: old ?? { v: 1, server: s.server, now: Date.now(), sensors: {}, rows: [] } }, settings }; }
 }
-/** PRTG allows about five of these questions a minute, so they run slowly in the background, at most once a day. */
+/* PRTG answers five questions about measurements a minute. Everything that asks for them goes through this queue. */
+type Job = { run: () => Promise<any>; done: (x: any) => void; fail: (e: unknown) => void; first: boolean; wanted: () => boolean };
+const lines = new Map<string, { list: Job[]; asked: number[]; busy: boolean }>();
+/** first: somebody is waiting for it. Background work leaves two places free. Gives null when it is not wanted any more. */
+export function paced(server: string, run: Job['run'], first = false, wanted: Job['wanted'] = () => true): Promise<any> {
+  const q = lines.get(server) ?? { list: [], asked: [], busy: false }; lines.set(server, q);
+  return new Promise((done, fail) => { q.list.push({ run, done, fail, first, wanted }); if (!q.busy) next(q); });
+}
+async function next(q: { list: Job[]; asked: number[]; busy: boolean }) {
+  q.busy = true;
+  while (q.list.length) {
+    q.list = q.list.filter((j) => j.wanted() || (j.done(null), false));
+    const j = q.list.find((x) => x.first) ?? q.list[0]; if (!j) break;
+    q.asked = q.asked.filter((t) => t > Date.now() - 61000);
+    if (q.asked.length >= (j.first ? 5 : 3)) { await new Promise((r) => setTimeout(r, 400)); continue; }
+    q.list.splice(q.list.indexOf(j), 1); q.asked.push(Date.now());
+    try { j.done(await j.run()); } catch (e) { j.fail(e); }
+  }
+  q.busy = false;
+}
+/** The free space of the fullest disks. Runs in the background, at most once a day. */
 export async function loadTrends(server: string, d: Data, step: (done: number, of: number, trends: Trend[]) => void): Promise<void> {
   const ids = Object.keys(d.sensors).filter((id) => /disk|volume|festplatte|speicherplatz/i.test(d.sensors[id][0] + ' ' + d.live?.[id]?.tags) && /%/.test(d.live?.[id]?.value ?? '')).sort((a, b) => parseFloat(d.live![a].value) - parseFloat(d.live![b].value)).slice(0, 12);
   const key = 'trends|' + d.server, last = +(localStorage.getItem(key) ?? 0);
   if (!ids.length || (d.trends?.length && Date.now() - last < 20 * HOUR)) return;
   const all: Trend[] = [];
     for (let i = 0; i < ids.length; i++) {
-      if (i > 3) await new Promise((r) => setTimeout(r, 13000));
-      try { all.push(...readTrend(+ids[i], await api(`trend?server=${server}&id=${ids[i]}`))); } catch { /* this sensor has no history */ }
+      try { all.push(...readTrend(+ids[i], await paced(server, () => api(`trend?server=${server}&id=${ids[i]}`)))); } catch { /* this sensor has no history */ }
       step(i + 1, ids.length, [...all]);
     }
     localStorage.setItem(key, String(Date.now()));

@@ -12,6 +12,18 @@ It runs on your own PC, only reads from PRTG and needs no installation. All pict
 
 ## See it in action
 
+### See your network live
+
+PRTG at the top, one island for each group, one picture for each device. When a device fails, its cable turns red. Click it to see its errors.
+
+![Signals travel from PRTG to the devices, and an alarm travels back](docs/live.gif)
+
+### See what a device measured before it failed
+
+Ping, CPU, memory, traffic and disk space of one device, on one time axis, with its failures marked in every graph. Here the CPU was close to its limit for five hours before PRTG reported an error. Click a failure and choose **See what it measured before**, or drag across a graph to zoom in.
+
+![Graphs of one device: the CPU load rises hours before the alarm](docs/graphs.png)
+
 ### Watch how a failure spread
 
 The network map shows which device probably depends on which, worked out from what failed together. Pick a failure and replay it step by step. The app names the probable root cause and lists the reasons for and against it.
@@ -35,6 +47,7 @@ See all sites together or pick one. If a server cannot be reached, the others ke
 | Screen | The question it answers |
 | --- | --- |
 | **Home** | What is down, what does it cost, and what should I do first? You can move and hide the widgets. |
+| **Graphs** | What did this device measure, what is usual at this hour, and what changed before the failure? |
 | **Timeline** | When did what fail, and which devices keep failing together? |
 | **Network map** | What depends on what, and how did a failure spread? |
 | **Causes** | Which few causes are behind hundreds of alarms? |
@@ -96,6 +109,7 @@ flowchart TB
 
 - **Local helper.** A small web server in PowerShell, which is part of Windows. It passes the page's questions on to PRTG and adds the key.
 - **App page.** One file with everything in it, built with React, TypeScript and Tailwind CSS. It loads nothing from the internet.
+- **Graphs.** Drawn with uPlot, the engine Grafana uses. PRTG answers about five questions about measurements a minute, so the graphs of a device with many sensors arrive one after the other.
 - **While it is open,** the app reads new records every minute. After you close the window, the helper stops by itself within about ten minutes, or at once with **Close app**.
 
 ### Your data
@@ -127,6 +141,8 @@ flowchart TB
 - The device pictures are guessed from the device names.
 - The forecast continues the trend of the last 60 days. It cannot know about a sudden change.
 - With several servers, all share one currency and one waiting time for emails.
+- The graphs of measurements have only been tested with simulated PRTG servers. Some sensors may show a number without its unit.
+- Measurements are not part of a saved copy.
 - It uses the PRTG API v1.
 
 Found a problem or have an idea? [Open an issue](https://github.com/ttanlaka/insights-for-prtg/issues). Please leave out keys, addresses and real device names.
@@ -150,6 +166,10 @@ The build writes `dashboard.html` and `THIRD-PARTY-NOTICES.txt` in the main fold
 | `Start-Dashboard.ps1` | The local helper |
 | `app/src/analysis.ts` | Failures, services, causes and forecasts |
 | `app/src/noise.ts` | Alarm emails and fixes |
+| `app/src/values.ts` | Reading measurements |
+| `app/src/plot.tsx` | The graphs |
+| `app/src/live.tsx` | The live network on the home page |
+| `app/art` | The 3D device pictures, made with Blender |
 | `app/src/network.ts` | Dependencies and probable root causes |
 | `app/src/sites.ts` | Several servers in one view |
 | `app/test` | Tests and the simulated PRTG |
@@ -158,6 +178,6 @@ The build writes `dashboard.html` and `THIRD-PARTY-NOTICES.txt` in the main fold
 
 [MIT](LICENSE). You may use, change and share this app for free, also at work and in commercial products. Keep the copyright and license text in copies. It comes without a warranty.
 
-The app contains other open source packages, such as React, Motion, D3, Lucide icons and the Archivo font. Their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+The app contains other open source packages, such as React, Motion, D3, uPlot, Lucide icons and the Archivo font. Their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 This project is not affiliated with Paessler. PRTG is a trademark of Paessler GmbH.

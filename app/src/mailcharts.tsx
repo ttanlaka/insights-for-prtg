@@ -44,7 +44,7 @@ export function Waiting({ steps, now, before, after, onPick }: { steps: number[]
           {[[before[i], 'mute'], [after[i], 'down']].map(([v, c]) => <circle key={c} cx={X(i)} cy={Y(v as number)} r={i === at ? 5.5 : 3} fill={`var(--color-${c})`} stroke="var(--color-bg)" strokeWidth={i === at ? 2 : 0} />)}
           {(!few || i % 2 === 0) && <text x={X(i)} y={H - 5} textAnchor={i ? (i === steps.length - 1 ? 'end' : 'middle') : 'start'} dx={i === steps.length - 1 ? 11 : i ? 0 : -11} fontSize={12} fill={i === at ? 'var(--color-ink)' : 'var(--color-soft)'}>{s < 60 ? `${s} s` : s < 3600 ? `${s / 60} min` : `${s / 3600} h`}</text>}
         </g>)}
-        <text x={X(steps.length - 1) + 11} y={Y(before.at(-1)!) - 11} textAnchor="end" fontSize={12.5} fill="var(--color-soft)">Without fixes</text>
+        <text x={X(steps.length - 1) + 11} y={Y(Math.max(before.at(-1)!, before.at(-2)!)) - 11} textAnchor="end" fontSize={12.5} fill="var(--color-soft)">Without fixes</text>
       </svg>}
       <input type="range" className="mt-1 block w-full accent-ink" min={0} max={steps.length - 1} value={at} aria-label="Waiting time" aria-valuetext={wait(now)} onChange={(e) => onPick(steps[+e.target.value])} />
     </div>

@@ -2,9 +2,9 @@
 import { Check, ChevronLeft, Minus, Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { plural, siteOf, span, type Cause, type Incident } from './analysis.ts';
-import { Device, kindOf } from './devices.tsx';
+import { kindOf, Picture } from './devices.tsx';
 import { circular, dependencies, explain, incidentKey, layout, moments, type Link } from './network.ts';
-import { Button, Empty, Head, hover, useApp, when } from './ui.tsx';
+import { Button, Empty, Head, hover, Info, useApp, when } from './ui.tsx';
 import { states } from './wall.tsx';
 
 export const useLinks = () => { const { m, settings } = useApp(); return useMemo(() => dependencies(m, settings), [m, settings.parents, settings.mail?.first]); };   // eslint-disable-line
@@ -15,10 +15,9 @@ export function WhyRoot({ c }: { c: Cause }) {
   const { m } = useApp(), links = useLinks(), w = useMemo(() => explain(m, c, links), [m, c, links]), met = w.reasons.filter((r) => r.ok).length;
   return (
     <div>
-      <p className="flex items-center gap-3">{w.root && <Device name={w.root.name} size={30} cutout="var(--color-surface)" />}<span><b className="font-semibold">{w.root ? w.root.name : 'The probe'}</b><span className={`block text-sm ${LEVEL[w.level][1]}`}>{LEVEL[w.level][0]}, {met} of {w.reasons.length} checks met</span></span></p>
+      <p className="flex items-center gap-3">{w.root && <Picture name={w.root.name} size={56} state="down" />}<span><b className="font-semibold">{w.root ? w.root.name : 'The probe'}</b><span className={`block text-sm ${LEVEL[w.level][1]}`}>{LEVEL[w.level][0]}, {met} of {w.reasons.length} checks{c.devs.size > 1 && <Info text="PRTG checks a sensor only about once a minute. Within that minute, the order alone is no proof." />}</span></span></p>
       <ul className="mt-3 space-y-2">{w.reasons.map((r) => <li key={r.text} className="flex gap-2.5">{r.ok ? <Check size={18} className="mt-0.5 flex-none text-up" aria-label="Met" /> : <Minus size={18} className="mt-0.5 flex-none text-soft" aria-label="Not met" />}<span className={r.ok ? '' : 'text-soft'}>{r.text}</span></li>)}</ul>
       {w.other && <p className="mt-3 text-soft">Next candidate: {w.other.name}, {w.other.met} of {w.reasons.length}.</p>}
-      {c.devs.size > 1 && <p className="mt-3 text-sm text-soft">PRTG checks a sensor only about once a minute. When devices fail within the same minute, the order alone is no proof.</p>}
     </div>
   );
 }
@@ -43,10 +42,10 @@ export function NetworkMap() {
   const cause = inc && a.causes.find((c) => c.incidents.includes(inc)), seen = [...links.values()].filter((l) => l.kind === 'seen').length, set = links.size - seen, last = at ? steps[at - 1] : null, v = picked === null ? null : m.devices.get(picked);
   return (
     <>
-      <Head title={inc ? 'How this failure spread' : 'What depends on what'}>{inc ? 'Red devices have an alarm, green ones came back. Moving lines show the way it probably spread.' : 'Worked out from your alarm history, because PRTG does not know your cables. Click a device to correct it.'}</Head>
+      <Head title={inc ? 'How this failure spread' : 'What depends on what'} info={inc ? 'Red has an alarm, green came back. Moving lines show the way it probably spread.' : 'A suggestion from your alarm history. Click a device to correct it.'} />
       <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-x-8 gap-y-8 max-xl:grid-cols-1">
         <section aria-label="Network map" className="min-w-0">
-          <p className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-soft">{([['set', `Set by you, ${set}`], ['seen', `Failed together, ${seen}`], ['in', 'Only in the same group']] as const).map(([k, t]) => <span key={k} className="flex items-center gap-2"><svg width={26} height={6} aria-hidden><line x1={0} x2={26} y1={3} y2={3} className={`wire wire-${k}`} /></svg>{t}</span>)}</p>
+          <p className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-soft">{([['set', `Set by you, ${set}`], ['seen', `Failed together, ${seen}`], ['in', 'Same group']] as const).map(([k, t]) => <span key={k} className="flex items-center gap-2"><svg width={26} height={6} aria-hidden><line x1={0} x2={26} y1={3} y2={3} className={`wire wire-${k}`} /></svg>{t}</span>)}</p>
           <div className="overflow-x-auto rounded-xl border border-line bg-surface">
             <svg width={W} height={H} className="tree block" role="group" aria-label="Devices and what they depend on">
               {nodes.map((n) => { const p = n.up ? by.get(n.up)! : null; if (!p) return null; const l = n.kind === 'dev' ? links.get(n.id) : undefined, x1 = end(p), x2 = X(n.depth) - 14, mid = (x1 + x2) / 2, hot = n.kind === 'dev' && look(n.id) === 'down' && inc && (!l || look(l.parent) === 'down'); return <path key={n.key} d={`M${x1} ${Y(p)}C${mid} ${Y(p)} ${mid} ${Y(n)} ${x2} ${Y(n)}`} className={`wire wire-${l?.kind ?? 'in'} ${hot && l ? 'hot' : ''}`} />; })}
@@ -70,8 +69,8 @@ export function NetworkMap() {
               <p className="mt-2 min-h-11" aria-live="off">{last ? <><b className="num">{new Date(last.t).toLocaleTimeString('en-GB')}</b> <span className="text-soft">+{last.t - inc.t < 60000 ? `${Math.round((last.t - inc.t) / 1000)} s` : span(last.t - inc.t)}</span><span className="block">{m.devices.get(last.dev)!.name} {last.down ? `fails, ${plural(last.sensors, 'sensor')}` : 'is back'}</span></> : <span className="text-soft">Before the failure</span>}</p>
               {cause && <><h3 className="wide mt-7 mb-3 text-base">Probable root cause</h3><WhyRoot c={cause} /><Button className="mt-5" onClick={() => go({ view: 'causes', cause: cause.key })}>See all {cause.incidents.length} times</Button></>}
             </> : <>
-              <h2 className="wide text-xl">Replay a failure</h2><p className="mt-1 mb-2 text-soft">The biggest ones in this period.</p>
-              {list.length ? <ul>{list.map((x) => <li key={incidentKey(x)} className="border-b border-line"><button type="button" onClick={() => open(x)} className="group flex w-full items-center gap-3 py-2.5 text-left"><Play size={15} className="flex-none text-soft group-hover:text-ink" fill="currentColor" /><span className="min-w-0 flex-1"><span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{x.title}</span><span className="text-sm text-soft">{when(x.t)}, {span(x.end - x.t)}</span></span></button></li>)}</ul> : <Empty>No failure in this period hit more than one device.</Empty>}
+              <h2 className="wide text-xl">Replay a failure</h2>
+              {list.length ? <ul>{list.map((x) => <li key={incidentKey(x)} className="border-b border-line"><button type="button" onClick={() => open(x)} className="group flex w-full items-center gap-3 py-2.5 text-left"><Play size={15} className="flex-none text-soft group-hover:text-ink" fill="currentColor" /><span className="min-w-0 flex-1"><span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{x.title}</span><span className="text-sm text-soft">{when(x.t)}, {span(x.end - x.t)}</span></span></button></li>)}</ul> : <Empty>No failure hit more than one device.</Empty>}
             </>}
         </aside>
       </div>
@@ -84,10 +83,10 @@ function Pick({ dev, links, close, save }: { dev: number; links: Map<number, Lin
   return (
     <>
       <button type="button" onClick={close} className="mb-3 inline-flex items-center gap-1 text-soft hover:text-ink"><ChevronLeft size={17} />Back</button>
-      <Device name={v.name} size={40} className="mb-2 block" /><h2 className="wide text-xl leading-tight">{v.name}</h2><p className="text-soft">{v.group}, {plural(v.sensors.length, 'sensor')}</p>
-      <label className="mt-5 block font-medium">Depends on<select className="field mt-1 block w-full font-normal" value={own === undefined ? 'auto' : own} onChange={(e) => save(e.target.value === 'auto' ? undefined : +e.target.value)}><option value="auto">Let the app work it out</option><option value={0}>Nothing</option>{others.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-      <p className="mt-3 text-soft">{link ? link.kind === 'set' ? `You set this.${link.of ? ` It failed together with ${m.devices.get(link.parent)!.name} ${link.hits} of ${link.of} times.` : ''}` : `${m.devices.get(link.parent)!.name} failed ${plural(link.of, 'time')}, and ${v.name} failed with it ${link.hits} times.` : own === 0 ? 'You said it depends on nothing.' : 'The history shows no clear dependency.'}</p>
-      <p className="mt-3 text-sm text-soft">This changes the map and the email estimate. It does not change anything in PRTG.</p>
+      <Picture name={v.name} size={92} className="mb-2 block" /><h2 className="wide text-xl leading-tight">{v.name}</h2><p className="text-soft">{v.group}, {plural(v.sensors.length, 'sensor')}</p>
+      <label className="mt-5 block font-medium">Depends on<select className="field mt-1 block w-full font-normal" value={own === undefined ? 'auto' : own} onChange={(e) => save(e.target.value === 'auto' ? undefined : +e.target.value)}><option value="auto">Automatic</option><option value={0}>Nothing</option>{others.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+      <p className="mt-3 text-soft">{link ? link.kind === 'set' ? `Set by you.${link.of ? ` Failed together ${link.hits} of ${link.of} times.` : ''}` : `Failed with ${m.devices.get(link.parent)!.name} ${link.hits} of ${link.of} times.` : own === 0 ? 'Set by you.' : 'No clear dependency found.'}</p>
+      <p className="mt-3 text-sm text-soft">Changes nothing in PRTG.</p>
       <Button className="mt-5" onClick={() => go({ view: 'log', dev })}>See its failures</Button>
     </>
   );

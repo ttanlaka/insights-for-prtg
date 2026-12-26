@@ -1,13 +1,15 @@
 import { animate, AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { X } from 'lucide-react';
+import { CircleHelp, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { Answers, Failure, Iv, Model, Settings } from './analysis.ts';
 import type { Result } from './noise.ts';
 
-export type View = 'overview' | 'timeline' | 'map' | 'causes' | 'emails' | 'services' | 'forecast' | 'gaps' | 'log' | 'report';
+export type View = 'overview' | 'graphs' | 'timeline' | 'map' | 'causes' | 'emails' | 'services' | 'forecast' | 'gaps' | 'log' | 'report';
 export type Nav = { view: View; cause?: string; fix?: string; incident?: string; service?: string; dev?: number; still?: boolean; why?: string; q?: string; failure?: Failure };
 export type Theme = 'dark' | 'light';
-export type Ctx = { m: Model; a: Answers; mail: Result; days: number; range: Iv | null; setRange: (r: Iv | null) => void; theme: Theme; settings: Settings; setSettings: (s: Settings) => void; nav: Nav; go: (n: Nav) => void; only: string | null; setOnly: (id: string | null) => void; trendStep: [number, number] | null };
+export type Ctx = { m: Model; a: Answers; mail: Result; days: number; range: Iv | null; setRange: (r: Iv | null) => void; theme: Theme; settings: Settings; setSettings: (s: Settings) => void; nav: Nav; go: (n: Nav) => void; only: string | null; setOnly: (id: string | null) => void; trendStep: [number, number] | null;
+  /** Asks PRTG for the measurements of one sensor. Null when there is no PRTG behind the page. */
+  read: ((id: number, from: number, to: number, step: number, wanted: () => boolean) => Promise<any>) | null };
 export const AppContext = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppContext);
 
@@ -32,10 +34,10 @@ export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, n
 }
 /** A number that runs to its new value. */
 export function Num({ value, show }: { value: number; show: (n: number) => string }) {
-  const [v, set] = useState(value), last = useRef(value), still = useReducedMotion();
+  const still = useReducedMotion(), [v, set] = useState(still ? value : 0), last = useRef(still ? value : 0);
   useEffect(() => {
     if (still || document.hidden) { set(value); last.current = value; return; }
-    const c = animate(last.current, value, { duration: 0.6, ease: [0.2, 0.8, 0.2, 1], onUpdate: (x) => { last.current = x; set(x); }, onComplete: () => set(value) });
+    const c = animate(last.current, value, { duration: 0.8, ease: [0.2, 0.8, 0.2, 1], onUpdate: (x) => { last.current = x; set(x); }, onComplete: () => set(value) });
     return () => c.stop();
   }, [value, still]);
   return <>{show(v)}</>;
@@ -55,11 +57,14 @@ export function Pills<T extends string | number>({ items, value, onChange, label
 export const Button = ({ children, strong, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { strong?: boolean }) =>
   <button type="button" {...p} className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 font-medium transition-colors ${strong ? 'bg-ink text-bg hover:opacity-85' : 'bg-raised hover:bg-line'} ${p.className ?? ''}`}>{children}</button>;
 
-export const Head = ({ title, children }: { title: string; children?: ReactNode }) => (
-  <div className="mb-8 max-w-4xl"><h1 className="wide text-[clamp(28px,2.5vw,42px)] leading-[1.06]">{title}</h1>{children && <p className="mt-3 max-w-[62ch] text-base text-soft">{children}</p>}</div>
-);
-export const Section = ({ title, note, children, className = '' }: { title: string; note?: ReactNode; children: ReactNode; className?: string }) => (
-  <section className={className}><h2 className="wide text-xl leading-tight">{title}</h2>{note && <p className="mt-1.5 max-w-[68ch] text-soft">{note}</p>}<div className="mt-4">{children}</div></section>
+/** Explanations wait behind a small question mark, so the screen shows results and not instructions. */
+export function Info({ text }: { text: string }) {
+  const show = (e: { currentTarget: HTMLElement }) => { const b = e.currentTarget.getBoundingClientRect(); tip({ clientX: b.left, clientY: b.bottom - 8 }, text); };
+  return <button type="button" aria-label={text} className="ml-2 inline-flex rounded-full p-1 align-middle text-mute transition-colors hover:text-ink" {...hover(text)} onClick={show} onFocus={show} onBlur={() => tip()}><CircleHelp size={17} /></button>;
+}
+export const Head = ({ title, info }: { title: string; info?: string }) => <div className="mb-8 max-w-4xl"><h1 className="wide text-[clamp(28px,2.5vw,42px)] leading-[1.06]">{title}{info && <Info text={info} />}</h1></div>;
+export const Section = ({ title, note, children, className = '' }: { title: string; note?: string; children: ReactNode; className?: string }) => (
+  <section className={className}><h2 className="wide text-xl leading-tight">{title}{note && <Info text={note} />}</h2><div className="mt-3">{children}</div></section>
 );
 export const Empty = ({ children }: { children: ReactNode }) => <p className="rounded-xl bg-surface px-5 py-8 text-center text-soft">{children}</p>;
 
